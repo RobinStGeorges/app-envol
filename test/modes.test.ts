@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import { HOVER_PITCH, hopFor, initialState, step, type FlightParams, type FlightState } from '../src/game/flight';
+import { buildColliders } from '../src/game/colliders';
+import { birdById } from '../src/lib/catalog';
+import { DEFAULT_BINDINGS, readKeyboard, type Controls } from '../src/lib/controls';
+
+const colibri = birdById('colibri');
+const P = (extra: Partial<FlightParams> = {}): FlightParams => ({
+  cruise: colibri.speed,
+  agility: colibri.agility,
+  worldRadius: 300,
+  ceiling: 100,
+  radius: 0.03,
+  canHover: true,
+  wingspan: colibri.wingspan,
+  flapRate: 4,
+  ...extra,
+});
+const C = (c: Partial<Controls> = {}): Controls => ({ turn: 0, climb: 0, flap: false, ...c });
+const run = (s: FlightState, c: Controls | ((t: number) => Controls), sec: number, p: FlightParams, ground = () => 0) => {
+  for (let t = 0; t < sec; t += 1 / 60) s = step(s, typeof c === 'function' ? c(t) : c, 1 / 60, p, ground);
+  return s;
+};
+const flying = (): FlightState => ({ ...initialState(0), y: 3, speed: colibri.speed });
+
+describe('colibri : sur place', () => {
+  it('le colibri existe, minuscule, et sait faire du sur place', () => {
+    expect(colibri.name).toBe('Colibri');
+    expect(colibri.canHover).toBe(true);
+    expect(colibri.wingspan).toBeLessThan(0.15);
+  });
+  it('Maj maintenue : il s’arrête net et reste en place, corps redressé', () => {
+    const s = run(flying(), C({ hover: true }), 1.5, P());
+    expect(s.mode).toBe('hover');
+    expect(Math.abs(s.speed)).toBeLessThan(0.05);
+    const later = run(s, C({ hover: true }), 2, P());
+    expect(Math.hypot(later.x - s.x, later.z - s.z)).toBeLessThan(0.05);
+    expect(Math.abs(later.y - s.y)).toBeLessThan(0.01); // ne tombe pas
+    expect(later.pitch).toBeCloseTo(HOVER_PITCH, 1);
+  });
+  it('en sur place : haut = monter à la verticale, gauche/droite = pivoter', () => {
+    const s = run(flying(), C({ hover: true }), 1, P());
+    const up = run(s, C({ hover: true, climb: 1 }), 1, P());
+    expect(up.y).toBeGreaterThan(s.y + 1);
+    expect(Math.hypot(up.x - s.x, up.z - s.z)).toBeLessThan(0.05);
+    const spun = run(s, C({ hover: true, turn: 1 }), 0.5, P());
+    expect(spun.yaw).not.toBeCloseTo(s.yaw, 1);
+  });
+  it('relâcher Maj : il repart', () => {
+    const s = run(flying(), C({ hover: true }), 1, P());
+    const after = run(s, C(), 1, P());
+    expect(after.mode).toBe('fly');
+    expect(after.speed).toBeGreaterThan(colibri.speed * 0.35);
+  });
+  it('les autres oiseaux ignorent Maj', () => {
+    const s = run(flying(), C({ hover: true }), 1, P({ canHover: false }));
+    expect(s.mode).toBe('fly');
+    expect(s.speed).toBeGreaterThan(1);
+  });
+  it('Maj et Ctrl sont associés par défaut', () => {
+    expect(readKeyboard(new Set(['ShiftLeft']), false, DEFAULT_BINDINGS).hover).toBe(true);
+    expect(readKeyboard(new Set(['ControlRight']), false, DEFAULT_BINDINGS).land).toBe(true);
+  });
+});
+
+describe('se poser et sautiller', () => {
+  const pressLand = (t: number) => C({ land: t < 0.05 }); // appui bref sur Ctrl
+  it('Ctrl : l’oiseau se pose au sol et s’arrête', () => {
+    const s = run(flying(), pressLand, 6, P());
+    expect(s.mode).toBe('perched');
+    expect(s.y).toBeCloseTo(0.03, 2); // sol + rayon
+    expect(s.speed).toBe(0);
+  });
+  it('maintenir Ctrl ne fait pas basculer en boucle', () => {
+    const s = run(flying(), C({ land: true }), 6, P());
+    expect(s.mode).toBe('perched');
+  });
+  it('se pose sur une table (surface de collision)', () => {
+    const table = buildColliders([[0, 0.375, -1, 1, 0.375, 3]]); // plateau à 0,75 m, sous la trajectoire
+    const p = P({ collide: table.resolve });
+    const s = run({ ...flying(), y: 1.5 }, pressLand, 6, p);
+    expect(s.mode).toBe('perched');
+    expect(s.y).toBeGreaterThan(0.75);
+    expect(s.y).toBeLessThan(0.8);
+  });
+  it('posé : haut = avance en sautillant, sans s’envoler', () => {
+    const perched = run(flying(), pressLand, 6, P());
+    const hop = hopFor(colibri.wingspan);
+    let maxY = 0;
+    const s = run(perched, C({ climb: 1 }), 2, P());
+    for (let t = 0, st = perched; t < 2; t += 1 / 60) {
+      st = step(st, C({ climb: 1 }), 1 / 60, P());
+      maxY = Math.max(maxY, st.y);
+    }
+    const moved = Math.hypot(s.x - perched.x, s.z - perched.z);
+    expect(moved).toBeGreaterThan(hop.distance * 2); // plusieurs sauts
+    expect(s.mode).toBe('perched');
+    expect(maxY).toBeLessThan(0.03 + hop.height + 0.01);
+    expect(maxY).toBeGreaterThan(0.03 + hop.height * 0.5); // il saute vraiment
+  });
+  it('posé : bas = recule, gauche/droite = tourne sur place', () => {
+    const perched = run(flying(), pressLand, 6, P());
+    const back = run(perched, C({ climb: -1 }), 1.5, P());
+    // Recule : déplacement opposé au cap (cap 0 = vers -z, donc z augmente).
+    expect(back.z).toBeGreaterThan(perched.z + 0.02);
+    const turned = run(perched, C({ turn: 1 }), 0.5, P());
+    expect(turned.yaw).toBeLessThan(perched.yaw - 0.3);
+    expect(Math.hypot(turned.x - perched.x, turned.z - perched.z)).toBeLessThan(0.001);
+  });
+  it('battre des ailes ou Ctrl : il repart en vol', () => {
+    const perched = run(flying(), pressLand, 6, P());
+    const a = run(perched, C({ flap: true }), 0.5, P());
+    expect(a.mode).toBe('fly');
+    expect(a.y).toBeGreaterThan(perched.y);
+    const b = run(perched, pressLand, 0.5, P());
+    expect(b.mode).toBe('fly');
+  });
+  it('en sautillant au bord d’une table, il tombe puis repart en vol', () => {
+    const table = buildColliders([[0, 0.5, 0, 0.3, 0.5, 0.3]]); // petite table de 60 cm, plateau à 1 m
+    const p = P({ collide: table.resolve });
+    let s: FlightState = { ...initialState(0), y: 1.03, mode: 'perched', speed: 0 };
+    s = run(s, C(), 0.3, p); // se stabilise sur la table
+    expect(s.y).toBeGreaterThan(1);
+    let minY = s.y;
+    let flewAgain = false;
+    for (let t = 0; t < 4; t += 1 / 60) {
+      s = step(s, C({ climb: 1 }), 1 / 60, p);
+      minY = Math.min(minY, s.y);
+      if (s.mode === 'fly') flewAgain = true;
+    }
+    expect(minY).toBeLessThan(0.7); // est tombé de la table
+    expect(flewAgain).toBe(true); // a rouvert les ailes
+  });
+  it('taille des sauts selon l’oiseau', () => {
+    expect(hopFor(0.11).distance).toBeLessThan(0.1);
+    expect(hopFor(2.7).distance).toBeGreaterThan(1);
+  });
+});

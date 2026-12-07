@@ -38,6 +38,7 @@
       onexit={() => go('accueil')}
       oncalibrate={(n) => update({ ...settings, tiltNeutral: n })}
       onstandard={() => update({ ...settings, graphics: 'standard' })}
+      onbindings={(b) => update({ ...settings, bindings: b })}
     />
     {:catch}
       <div class="page"><p class="fc-error">Le jeu n'a pas pu se charger. Vérifie la connexion puis réessaie.</p>

@@ -93,6 +93,9 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     ceiling: world.ceiling,
     radius: cam.radius,
     collide: colliders ? colliders.resolve : undefined,
+    canHover: !!o.bird.canHover,
+    wingspan: o.bird.wingspan,
+    flapRate: o.bird.flapRate ?? 1,
   };
   const sp = world.spawn;
   let state: FlightState = {
@@ -114,7 +117,9 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const placeCamera = (dt: number, snap = false) => {
     const fx = -Math.sin(state.yaw);
     const fz = -Math.cos(state.yaw);
-    target.set(state.x - fx * cam.back, state.y + cam.up - Math.sin(state.pitch) * cam.back * 0.5, state.z - fz * cam.back);
+    // L'assiette ne baisse la caméra qu'en vol (pas quand le colibri se redresse sur place ou quand l'oiseau sautille).
+    const camPitch = state.mode === 'fly' ? state.pitch : 0;
+    target.set(state.x - fx * cam.back, state.y + cam.up - Math.sin(camPitch) * cam.back * 0.5, state.z - fz * cam.back);
     // Pas de caméra à travers les murs : on la rapproche de l'oiseau jusqu'au premier obstacle.
     if (colliders) {
       const steps = 8;
@@ -170,7 +175,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       state = step(state, c, dt, params, groundAt);
       bird.root.position.set(state.x, state.y, state.z);
       bird.root.rotation.set(state.pitch, state.yaw, state.roll);
-      bird.setFlap(state.flapPhase, !c.flap);
+      bird.animate(state, c.flap);
       placeCamera(dt);
       fx?.update(dt, state);
       o.onFrame?.(state, state.y - groundAt(state.x, state.z));

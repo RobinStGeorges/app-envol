@@ -1,7 +1,15 @@
 // Physique de vol « arcade », en fonctions pures (sans Three.js) pour être testée.
 // Repère : y vers le haut, l'oiseau regarde vers -z quand yaw = 0 (convention Three.js).
+//
+// Quatre modes :
+//   fly      vol normal
+//   hover    sur place (colibri, touche Maj maintenue) : on tourne sur soi, on monte ou descend à la verticale
+//   landing  « se poser » (touche Ctrl) : l'oiseau ralentit et descend jusqu'à la surface en dessous
+//   perched  posé : il avance (ou recule) en sautillant, tourne sur place ; battre des ailes ou Ctrl = s'envoler
 import type { Controls } from '../lib/controls';
 import type { Collision, Vec3 } from './colliders';
+
+export type FlightMode = 'fly' | 'hover' | 'landing' | 'perched';
 
 export interface FlightState {
   x: number;
@@ -13,11 +21,17 @@ export interface FlightState {
   pitch: number;
   /** Roulis visuel (rad), suit le virage. */
   roll: number;
+  /** Vitesse le long du cap (m/s) ; négative en sautillant à reculons. */
   speed: number;
   /** Phase du battement d'ailes (0..2π), pour l'animation. */
   flapPhase: number;
-  /** Vrai si l'oiseau touche le sol (il glisse au ras du sol, sans danger). */
+  /** Vrai si l'oiseau touche une surface (sol, table, toit…). */
   grounded: boolean;
+  mode: FlightMode;
+  /** Vitesse verticale (m/s), utilisée posé (sauts, chutes). */
+  vy: number;
+  /** État de la touche « se poser » à l'image précédente (pour ne réagir qu'à l'appui). */
+  landHeld: boolean;
 }
 
 export interface FlightParams {
@@ -33,18 +47,41 @@ export interface FlightParams {
   radius?: number;
   /** Collisions avec les murs, meubles, toits… (facultatif). */
   collide?: (p: Vec3, radius: number) => Collision;
+  /** L'oiseau sait-il faire du sur place ? (colibri) */
+  canHover?: boolean;
+  /** Envergure (m) : règle la taille des sauts une fois posé. */
+  wingspan?: number;
+  /** Vitesse de battement relative (colibri : très rapide). */
+  flapRate?: number;
 }
 
 export const MAX_PITCH = 0.9; // ~50°
 const PITCH_RATE = 1.6;
 const ROLL_MAX = 0.75;
+const G = 9.8;
+/** Assiette du corps en vol sur place (le colibri se tient presque droit). */
+export const HOVER_PITCH = 0.55;
 
 export function initialState(groundY = 0): FlightState {
-  return { x: 0, y: groundY + 12, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 0, flapPhase: 0, grounded: false };
+  return {
+    x: 0,
+    y: groundY + 12,
+    z: 0,
+    yaw: 0,
+    pitch: 0,
+    roll: 0,
+    speed: 0,
+    flapPhase: 0,
+    grounded: false,
+    mode: 'fly',
+    vy: 0,
+    landHeld: false,
+  };
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * Math.min(1, Math.max(0, t));
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
 
 /** Virage supplémentaire qui ramène l'oiseau vers le centre quand il dépasse le bord du monde. */
 export function boundaryTurn(s: Pick<FlightState, 'x' | 'z' | 'yaw'>, radius: number, cx = 0, cz = 0): number {
@@ -59,6 +96,55 @@ export function boundaryTurn(s: Pick<FlightState, 'x' | 'z' | 'yaw'>, radius: nu
   return Math.sign(diff) * strength;
 }
 
+/** Taille des sauts une fois posé, selon l'envergure (pure, testée). */
+export function hopFor(wingspan: number) {
+  const height = Math.max(0.025, wingspan * 0.22);
+  const distance = Math.max(0.05, wingspan * 0.6);
+  const duration = 2 * Math.sqrt((2 * height) / G);
+  return { height, distance, duration, vy: Math.sqrt(2 * G * height), speed: distance / duration };
+}
+
+/** Collisions, sol et plafond : renvoie la position corrigée et si l'oiseau repose sur quelque chose. */
+function settle(x: number, y: number, z: number, p: FlightParams, groundAt: (x: number, z: number) => number) {
+  const radius = p.radius ?? 0.6;
+  let grounded = false;
+  if (p.collide) {
+    const r = p.collide({ x, y, z }, radius);
+    if (r.hit) {
+      x = r.pos.x;
+      y = r.pos.y;
+      z = r.pos.z;
+      if (r.onTop) grounded = true;
+    }
+  }
+  const g = groundAt(x, z) + radius;
+  if (y <= g) {
+    y = g;
+    grounded = true;
+  }
+  if (y > p.ceiling) y = p.ceiling;
+  if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(y)) {
+    x = 0;
+    z = 0;
+    y = groundAt(0, 0) + 5;
+  }
+  return { x, y, z, grounded };
+}
+
+/** Changements de mode déclenchés par les commandes. */
+function nextMode(s: FlightState, c: Controls, p: FlightParams): { mode: FlightMode; takeoff: boolean } {
+  const landPressed = !!c.land && !s.landHeld;
+  if (landPressed) {
+    if (s.mode === 'fly' || s.mode === 'hover') return { mode: 'landing', takeoff: false };
+    return { mode: 'fly', takeoff: true }; // posé ou en train de se poser : on repart
+  }
+  if (s.mode === 'perched' && c.flap) return { mode: 'fly', takeoff: true };
+  if (s.mode === 'landing' && c.flap) return { mode: 'fly', takeoff: false }; // on annule l'atterrissage
+  if (s.mode === 'fly' && c.hover && p.canHover) return { mode: 'hover', takeoff: false };
+  if (s.mode === 'hover' && !c.hover) return { mode: 'fly', takeoff: false };
+  return { mode: s.mode, takeoff: false };
+}
+
 /**
  * Avance la simulation de `dt` secondes. `groundAt(x, z)` donne la hauteur du sol.
  * Ne modifie pas `s` : renvoie un nouvel état.
@@ -71,66 +157,105 @@ export function step(
   groundAt: (x: number, z: number) => number = () => 0,
 ): FlightState {
   dt = Math.min(Math.max(dt, 0), 0.05); // évite les sauts si l'onglet a été mis en pause
+  const { mode, takeoff } = nextMode(s, c, p);
+  let st: FlightState = { ...s, mode, landHeld: !!c.land };
+  if (takeoff) {
+    // Envol : petit bond vers le haut, nez levé, vitesse reprise progressivement.
+    st = { ...st, speed: p.cruise * 0.7, pitch: 0.35, y: st.y + (p.radius ?? 0.6) * 0.6, vy: 0, grounded: false };
+  }
+  if (mode === 'fly' && s.mode === 'hover') st.speed = Math.max(st.speed, p.cruise * 0.35);
+  switch (mode) {
+    case 'hover':
+      return stepHover(st, c, dt, p, groundAt);
+    case 'landing':
+      return stepLanding(st, c, dt, p, groundAt);
+    case 'perched':
+      return stepPerched(st, c, dt, p, groundAt);
+    default:
+      return stepFly(st, c, dt, p, groundAt);
+  }
+}
 
+function stepFly(s: FlightState, c: Controls, dt: number, p: FlightParams, groundAt: (x: number, z: number) => number): FlightState {
   // Virage : manette + retour automatique vers le centre du monde.
   // boundaryTurn > 0 = le centre est à gauche (yaw doit augmenter), soit un virage négatif.
-  const turnInput = Math.max(-1, Math.min(1, c.turn));
+  const turnInput = clamp1(c.turn);
   const pull = boundaryTurn(s, p.worldRadius, p.centerX, p.centerZ);
-  const effectiveTurn = Math.max(-1, Math.min(1, -pull + turnInput * (1 - Math.abs(pull))));
+  const effectiveTurn = clamp1(-pull + turnInput * (1 - Math.abs(pull)));
   // turn > 0 (droite) fait diminuer yaw (sens horaire vu du dessus).
   const yaw = wrapAngle(s.yaw - effectiveTurn * p.agility * dt);
   const roll = lerp(s.roll, -effectiveTurn * ROLL_MAX, dt * 4);
 
   // Tangage : on vise une assiette, avec retour doux à l'horizontale quand on lâche.
-  const targetPitch = c.climb * MAX_PITCH;
-  const pitch = lerp(s.pitch, targetPitch, dt * PITCH_RATE * 2);
+  const pitch = lerp(s.pitch, c.climb * MAX_PITCH, dt * PITCH_RATE * 2);
 
   // Les forces suivent la vitesse de croisière : une mésange (4,5 m/s) n'accélère pas comme un gypaète.
   const k = p.cruise / 12;
-  const radius = p.radius ?? 0.6;
 
   // Vitesse : piquer accélère, monter ralentit, battre des ailes relance vers la croisière.
   let speed = s.speed;
-  speed += -Math.sin(pitch) * 9.8 * k * dt; // gravité le long de la trajectoire
+  speed += -Math.sin(pitch) * G * k * dt; // gravité le long de la trajectoire
   if (c.flap) speed += p.cruise * 0.9 * dt;
   speed = lerp(speed, p.cruise, dt * 0.35); // l'oiseau tend vers sa vitesse de croisière
   speed = Math.max(p.cruise * 0.35, Math.min(p.cruise * 2.2, speed));
 
-  // Déplacement.
   const horiz = Math.cos(pitch) * speed;
-  let x = s.x - Math.sin(yaw) * horiz * dt;
-  let z = s.z - Math.cos(yaw) * horiz * dt;
   let y = s.y + Math.sin(pitch) * speed * dt;
   if (c.flap) y += 2.2 * k * dt; // battre des ailes fait un peu monter
-  // Planer sans battre fait descendre lentement.
-  if (!c.flap) y -= 0.6 * k * dt;
+  else y -= 0.6 * k * dt; // planer sans battre fait descendre lentement
+  const r = settle(s.x - Math.sin(yaw) * horiz * dt, y, s.z - Math.cos(yaw) * horiz * dt, p, groundAt);
 
-  // Murs, meubles, toits : l'oiseau glisse le long des obstacles.
-  let grounded = false;
-  if (p.collide) {
-    const r = p.collide({ x, y, z }, radius);
-    if (r.hit) {
-      x = r.pos.x;
-      y = r.pos.y;
-      z = r.pos.z;
-      if (r.onTop) grounded = true;
-    }
-  }
-
-  // Sol et plafond.
-  const g = groundAt(x, z) + radius;
-  if (y <= g) {
-    y = g;
-    grounded = true;
-  }
-  if (y > p.ceiling) y = p.ceiling;
-  if (!Number.isFinite(x) || !Number.isFinite(z)) {
-    x = 0;
-    z = 0;
-  }
-
-  const flapSpeed = c.flap ? 14 : grounded ? 0 : 2.5;
+  const flapSpeed = (c.flap ? 14 : r.grounded ? 0 : 2.5) * (p.flapRate ?? 1);
   const flapPhase = (s.flapPhase + flapSpeed * dt) % (Math.PI * 2);
+  return { ...s, ...r, yaw, pitch, roll, speed, flapPhase, vy: 0 };
+}
 
-  return { x, y, z, yaw, pitch, roll, speed, flapPhase, grounded };
+function stepHover(s: FlightState, c: Controls, dt: number, p: FlightParams, groundAt: (x: number, z: number) => number): FlightState {
+  // Sur place : l'élan se perd en une fraction de seconde, on pivote sur soi, on monte ou descend à la verticale.
+  const speed = lerp(s.speed, 0, dt * 4);
+  const yaw = wrapAngle(s.yaw - clamp1(c.turn) * p.agility * 0.9 * dt);
+  const roll = lerp(s.roll, 0, dt * 6);
+  const pitch = lerp(s.pitch, HOVER_PITCH, dt * 5);
+  const vertical = clamp1(c.climb) * Math.max(0.6, p.cruise * 0.3);
+  const r = settle(s.x - Math.sin(yaw) * speed * dt, s.y + vertical * dt, s.z - Math.cos(yaw) * speed * dt, p, groundAt);
+  const flapPhase = (s.flapPhase + 22 * (p.flapRate ?? 1) * dt) % (Math.PI * 2);
+  return { ...s, ...r, yaw, pitch, roll, speed, flapPhase, vy: 0 };
+}
+
+function stepLanding(s: FlightState, c: Controls, dt: number, p: FlightParams, groundAt: (x: number, z: number) => number): FlightState {
+  // Se poser : on freine, on se redresse un peu (arrondi) et on descend jusqu'à toucher une surface.
+  const speed = lerp(s.speed, 0, dt * 1.8);
+  const yaw = wrapAngle(s.yaw - clamp1(c.turn) * p.agility * 0.6 * dt);
+  const roll = lerp(s.roll, 0, dt * 5);
+  const pitch = lerp(s.pitch, 0.18, dt * 4);
+  const descent = Math.max(1, p.cruise * 0.35);
+  const r = settle(s.x - Math.sin(yaw) * speed * dt, s.y - descent * dt, s.z - Math.cos(yaw) * speed * dt, p, groundAt);
+  const flapPhase = (s.flapPhase + 8 * (p.flapRate ?? 1) * dt) % (Math.PI * 2);
+  if (r.grounded) return { ...s, ...r, yaw, roll: 0, pitch: 0, speed: 0, vy: 0, flapPhase: 0, mode: 'perched' };
+  return { ...s, ...r, yaw, pitch, roll, speed, flapPhase, vy: -descent };
+}
+
+function stepPerched(s: FlightState, c: Controls, dt: number, p: FlightParams, groundAt: (x: number, z: number) => number): FlightState {
+  const hop = hopFor(p.wingspan ?? 0.3);
+  const yaw = wrapAngle(s.yaw - clamp1(c.turn) * p.agility * 0.7 * dt);
+  let { speed, vy } = s;
+  // Un nouveau saut seulement quand on touche le sol : avancer (haut) ou reculer (bas, plus court).
+  if (s.grounded && vy <= 0 && Math.abs(c.climb) > 0.3) {
+    vy = hop.vy;
+    speed = c.climb > 0 ? hop.speed : -hop.speed * 0.6;
+  }
+  // La gravité s'applique toujours : elle garde l'oiseau au contact (et le fait tomber d'une table).
+  vy -= G * dt;
+  const r = settle(s.x - Math.sin(yaw) * speed * dt, s.y + vy * dt, s.z - Math.cos(yaw) * speed * dt, p, groundAt);
+  if (r.grounded && vy <= 0) {
+    vy = 0;
+    speed = 0;
+  }
+  // Chute longue (bord d'une table, d'un toit) : l'oiseau ouvre les ailes et repart en vol.
+  if (vy < -Math.max(3, hop.vy * 2.5)) {
+    return { ...s, ...r, yaw, speed: p.cruise * 0.5, vy: 0, pitch: -0.2, mode: 'fly' };
+  }
+  // Petite bascule du corps pendant le saut.
+  const pitch = r.grounded ? 0 : Math.max(-0.25, Math.min(0.25, vy * 0.08));
+  return { ...s, ...r, yaw, pitch, roll: 0, speed, vy, flapPhase: 0 };
 }

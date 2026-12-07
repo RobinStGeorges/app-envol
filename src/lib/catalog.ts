@@ -5,14 +5,18 @@ export interface BirdSpec {
   id: string;
   name: string;
   /** Couleurs : dos, ventre, ailes, bec, et tête si différente du dos. */
-  colors: { back: string; belly: string; wings: string; beak: string; head?: string };
+  colors: { back: string; belly: string; wings: string; beak: string; head?: string; throat?: string };
   /** Envergure réelle en mètres : fixe la taille de l'oiseau dans le monde, la caméra et le champ de vision. */
   wingspan: number;
   /** Vitesse de croisière (m/s) et agilité (vitesse de virage, rad/s). */
   speed: number;
   agility: number;
-  /** Silhouette : longueur relative des ailes et de la queue (1 = passereau). */
-  shape?: { wing?: number; tail?: number };
+  /** Silhouette : longueur relative des ailes, de la queue et du bec (1 = passereau). */
+  shape?: { wing?: number; tail?: number; beak?: number };
+  /** Sait faire du sur place (touche Maj). */
+  canHover?: boolean;
+  /** Vitesse de battement relative (1 = passereau). */
+  flapRate?: number;
 }
 
 export interface DecorSpec {
@@ -36,6 +40,17 @@ export interface DecorSpec {
 }
 
 export const BIRDS: readonly BirdSpec[] = [
+  {
+    id: 'colibri',
+    name: 'Colibri',
+    colors: { back: '#2f9a5e', belly: '#e9e6dc', wings: '#3b4440', beak: '#1b1b1b', head: '#2f9a5e', throat: '#c8102e' },
+    wingspan: 0.11,
+    speed: 7,
+    agility: 3.6,
+    shape: { wing: 1.1, tail: 0.75, beak: 3.2 },
+    canHover: true,
+    flapRate: 4,
+  },
   { id: 'mesange', name: 'Mésange bleue', colors: { back: '#6f9a3a', belly: '#f2d13c', wings: '#3f78c9', beak: '#2b2b2b', head: '#3f78c9' }, wingspan: 0.19, speed: 4.5, agility: 2.9 },
   { id: 'rougegorge', name: 'Rouge-gorge', colors: { back: '#8a6a45', belly: '#e0662f', wings: '#76583a', beak: '#2b2b2b' }, wingspan: 0.21, speed: 4.5, agility: 2.8 },
   { id: 'hirondelle', name: 'Hirondelle', colors: { back: '#1d2a55', belly: '#f3ece0', wings: '#18213f', beak: '#1a1a1a' }, wingspan: 0.3, speed: 9, agility: 3, shape: { wing: 1.15, tail: 1.5 } },

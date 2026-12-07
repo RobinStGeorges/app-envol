@@ -1,12 +1,14 @@
 // Branche les vrais périphériques (clavier, manette, inclinaison, joystick tactile)
 // sur les fonctions pures de controls.ts. Une instance par écran de vol.
 import {
+  DEFAULT_BINDINGS,
   firstPad,
   mergeControls,
   NEUTRAL,
   readGamepad,
   readKeyboard,
   readTilt,
+  type Bindings,
   type Controls,
   type PadLike,
   type Tilt,
@@ -16,6 +18,7 @@ export interface InputHubOptions {
   invertY: boolean;
   tilt: boolean;
   tiltNeutral: Tilt | null;
+  bindings?: Bindings;
 }
 
 export interface InputHub {
@@ -24,6 +27,8 @@ export interface InputHub {
   /** Le joystick tactile écrit ici. */
   setTouch(c: Controls): void;
   setTouchFlap(on: boolean): void;
+  setTouchHover(on: boolean): void;
+  setTouchLand(on: boolean): void;
   /** Dernière inclinaison lue (pour le calibrage). */
   lastTilt(): Tilt | null;
   setOptions(o: Partial<InputHubOptions>): void;
@@ -65,11 +70,15 @@ export function createInputHub(opts: InputHubOptions): InputHub {
   const keys = new Set<string>();
   let touch: Controls = NEUTRAL;
   let touchFlap = false;
+  let touchHover = false;
+  let touchLand = false;
   let tilt: Tilt | null = null;
 
   const onKeyDown = (e: KeyboardEvent) => {
     keys.add(e.code);
-    if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    // Empêche le défilement de la page par les touches utilisées pour voler.
+    const b = o.bindings ?? DEFAULT_BINDINGS;
+    if (Object.values(b.keys).some((l) => l.includes(e.code))) e.preventDefault();
   };
   const onKeyUp = (e: KeyboardEvent) => keys.delete(e.code);
   const onBlur = () => keys.clear();
@@ -86,15 +95,17 @@ export function createInputHub(opts: InputHubOptions): InputHub {
     read() {
       const pad = firstPad(getPads());
       return mergeControls(
-        readGamepad(pad, o.invertY),
-        readKeyboard(keys, o.invertY),
+        readGamepad(pad, o.invertY, o.bindings ?? DEFAULT_BINDINGS),
+        readKeyboard(keys, o.invertY, o.bindings ?? DEFAULT_BINDINGS),
         touch,
-        { turn: 0, climb: 0, flap: touchFlap },
+        { turn: 0, climb: 0, flap: touchFlap, hover: touchHover, land: touchLand },
         o.tilt ? readTilt(tilt, o.tiltNeutral, screenAngle(), o.invertY) : NEUTRAL,
       );
     },
     setTouch: (c) => (touch = c),
     setTouchFlap: (on) => (touchFlap = on),
+    setTouchHover: (on) => (touchHover = on),
+    setTouchLand: (on) => (touchLand = on),
     lastTilt: () => tilt,
     setOptions: (p) => (o = { ...o, ...p }),
     pad: () => firstPad(getPads()),

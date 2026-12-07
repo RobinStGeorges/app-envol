@@ -10,6 +10,10 @@ export interface Controls {
   climb: number;
   /** Battre des ailes (accélère et fait monter un peu). */
   flap: boolean;
+  /** Sur place (maintenu) : seuls les oiseaux qui savent le faire (colibri). */
+  hover?: boolean;
+  /** Se poser / repartir (l'appui bascule). */
+  land?: boolean;
 }
 
 export const NEUTRAL: Controls = Object.freeze({ turn: 0, climb: 0, flap: false });
@@ -60,18 +64,115 @@ export interface PadLike {
 
 const btn = (p: PadLike, i: number) => !!p.buttons[i]?.pressed || (p.buttons[i]?.value ?? 0) > 0.5;
 
-/** Stick gauche pour diriger (croix directionnelle en secours), A ou gâchette droite pour battre des ailes. */
-export function readGamepad(pad: PadLike | null | undefined, invertY = false): Controls {
+// ---------- Association des touches ----------
+
+export type Action = 'left' | 'right' | 'up' | 'down' | 'flap' | 'hover' | 'land' | 'pause';
+export const ACTIONS: readonly Action[] = ['left', 'right', 'up', 'down', 'flap', 'hover', 'land', 'pause'];
+export const ACTION_LABELS: Record<Action, string> = {
+  left: 'Virer à gauche',
+  right: 'Virer à droite',
+  up: 'Monter',
+  down: 'Piquer',
+  flap: 'Battre des ailes',
+  hover: 'Sur place (colibri)',
+  land: 'Se poser / repartir',
+  pause: 'Pause',
+};
+/** Nombre d'emplacements par action (touche principale + secondaire). */
+export const SLOTS = 2;
+
+export interface Bindings {
+  /** Touches du clavier (KeyboardEvent.code, donc indépendantes de la disposition AZERTY/QWERTY). */
+  keys: Record<Action, string[]>;
+  /** Boutons de la manette (indices du mapping standard, voir XBOX). */
+  pad: Record<Action, number[]>;
+  /** Stick qui dirige l'oiseau. */
+  stick: 'left' | 'right';
+}
+
+export const DEFAULT_BINDINGS: Bindings = {
+  keys: {
+    left: ['ArrowLeft', 'KeyA'],
+    right: ['ArrowRight', 'KeyD'],
+    up: ['ArrowUp', 'KeyW'],
+    down: ['ArrowDown', 'KeyS'],
+    flap: ['Space'],
+    hover: ['ShiftLeft', 'ShiftRight'],
+    land: ['ControlLeft', 'ControlRight'],
+    pause: ['KeyP'],
+  },
+  pad: {
+    left: [XBOX.LEFT],
+    right: [XBOX.RIGHT],
+    up: [XBOX.UP],
+    down: [XBOX.DOWN],
+    flap: [XBOX.A, XBOX.RT],
+    hover: [XBOX.LB],
+    land: [XBOX.B],
+    pause: [XBOX.MENU],
+  },
+  stick: 'left',
+};
+
+/**
+ * Associe une touche (ou un bouton) à une action, dans un emplacement donné.
+ * La touche est retirée des autres actions (pas de doublon). `null` efface l'emplacement.
+ * Fonction pure : renvoie de nouvelles associations.
+ */
+export function assign<K extends 'keys' | 'pad'>(
+  b: Bindings,
+  kind: K,
+  action: Action,
+  slot: number,
+  value: Bindings[K][Action][number] | null,
+): Bindings {
+  const table = { ...b[kind] } as Record<Action, (string | number)[]>;
+  for (const a of ACTIONS) table[a] = table[a].filter((v) => v !== value);
+  const list = [...table[action]];
+  if (value === null) list.splice(slot, 1);
+  else if (slot < list.length) list[slot] = value;
+  else list.push(value);
+  table[action] = list.slice(0, SLOTS);
+  return { ...b, [kind]: table };
+}
+
+/** Lecture tolérante d'associations enregistrées : tout ce qui manque reprend la valeur par défaut. */
+export function parseBindings(raw: unknown): Bindings {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const read = <T>(src: unknown, ok: (v: unknown) => v is T, def: Record<Action, T[]>): Record<Action, T[]> => {
+    const t = (src && typeof src === 'object' ? src : {}) as Record<string, unknown>;
+    const out = {} as Record<Action, T[]>;
+    for (const a of ACTIONS) {
+      const v = t[a];
+      out[a] = Array.isArray(v) ? v.filter(ok).slice(0, SLOTS) : [...def[a]];
+    }
+    return out;
+  };
+  return {
+    keys: read(o.keys, (v): v is string => typeof v === 'string' && v.length > 0 && v.length < 40, DEFAULT_BINDINGS.keys),
+    pad: read(o.pad, (v): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 32, DEFAULT_BINDINGS.pad),
+    stick: o.stick === 'right' ? 'right' : 'left',
+  };
+}
+
+/** Le bouton (ou la touche) déclenche-t-il cette action ? */
+export const padHas = (b: Bindings, action: Action, button: number) => b.pad[action].includes(button);
+export const keyHas = (b: Bindings, action: Action, code: string) => b.keys[action].includes(code);
+
+/** Stick choisi pour diriger, boutons associés en secours ou en plus. */
+export function readGamepad(pad: PadLike | null | undefined, invertY = false, b: Bindings = DEFAULT_BINDINGS): Controls {
   if (!pad) return NEUTRAL;
-  let turn = deadzone(pad.axes[0] ?? 0);
+  const ax = b.stick === 'right' ? 2 : 0;
+  let turn = deadzone(pad.axes[ax] ?? 0);
   // Sur les manettes, l'axe vertical vaut -1 quand on pousse vers le haut.
-  let climb = -deadzone(pad.axes[1] ?? 0);
-  if (btn(pad, XBOX.LEFT)) turn = -1;
-  if (btn(pad, XBOX.RIGHT)) turn = 1;
-  if (btn(pad, XBOX.UP)) climb = 1;
-  if (btn(pad, XBOX.DOWN)) climb = -1;
+  let climb = -deadzone(pad.axes[ax + 1] ?? 0);
+  const any = (a: Action) => b.pad[a].some((i) => btn(pad, i));
+  if (any('left')) turn = -1;
+  if (any('right')) turn = 1;
+  if (any('up')) climb = 1;
+  if (any('down')) climb = -1;
   if (invertY) climb = -climb;
-  return { turn, climb, flap: btn(pad, XBOX.A) || btn(pad, XBOX.RT) };
+  return { turn, climb, flap: any('flap'), hover: any('hover'), land: any('land') };
 }
 
 /** Première manette connectée (une manette Xbox branchée en USB ou Bluetooth apparaît ici). */
@@ -94,13 +195,13 @@ export function buttonStates(pad: PadLike | null): boolean[] {
 
 // ---------- Clavier (PC sans manette) ----------
 
-/** Flèches ou ZQSD/WASD pour diriger, Espace pour battre des ailes. `keys` contient des KeyboardEvent.code. */
-export function readKeyboard(keys: ReadonlySet<string>, invertY = false): Controls {
-  const has = (...c: string[]) => c.some((k) => keys.has(k));
-  const turn = (has('ArrowRight', 'KeyD') ? 1 : 0) - (has('ArrowLeft', 'KeyA') ? 1 : 0);
-  let climb = (has('ArrowUp', 'KeyW') ? 1 : 0) - (has('ArrowDown', 'KeyS') ? 1 : 0);
+/** Clavier selon les associations (par défaut : flèches ou ZQSD, Espace). `keys` contient des KeyboardEvent.code. */
+export function readKeyboard(keys: ReadonlySet<string>, invertY = false, b: Bindings = DEFAULT_BINDINGS): Controls {
+  const has = (a: Action) => b.keys[a].some((k) => keys.has(k));
+  const turn = (has('right') ? 1 : 0) - (has('left') ? 1 : 0);
+  let climb = (has('up') ? 1 : 0) - (has('down') ? 1 : 0);
   if (invertY) climb = -climb;
-  return { turn, climb, flap: has('Space') };
+  return { turn, climb, flap: has('flap'), hover: has('hover'), land: has('land') };
 }
 
 // ---------- Joystick tactile ----------
@@ -170,10 +271,14 @@ export function mergeControls(...list: Controls[]): Controls {
   let turn = 0;
   let climb = 0;
   let flap = false;
+  let hover = false;
+  let land = false;
   for (const c of list) {
     if (Math.abs(c.turn) > Math.abs(turn)) turn = c.turn;
     if (Math.abs(c.climb) > Math.abs(climb)) climb = c.climb;
     flap ||= c.flap;
+    hover ||= !!c.hover;
+    land ||= !!c.land;
   }
-  return { turn: clamp1(turn), climb: clamp1(climb), flap };
+  return { turn: clamp1(turn), climb: clamp1(climb), flap, hover, land };
 }

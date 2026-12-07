@@ -125,6 +125,7 @@
         <p><strong>Manette Xbox</strong> : stick gauche pour diriger, A ou gâchette droite pour battre des ailes, bouton Menu pour la pause. Dans ce menu : croix ←/→ pour l'oiseau, ↑/↓ pour le décor, A pour décoller.</p>
         <p><strong>Clavier</strong> : flèches ou ZQSD, Espace pour battre des ailes, Échap pour la pause.</p>
         <p><strong>Téléphone</strong> : glisse le pouce gauche pour diriger, bouton 🪽 à droite pour battre des ailes.</p>
+        <p>Les touches du clavier et de la manette se changent en vol : menu pause → « Association des touches ».</p>
       </div>
     </div>
   </details>

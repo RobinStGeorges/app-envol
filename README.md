@@ -21,7 +21,11 @@ L'inclinaison du téléphone exige du HTTPS : en local, elle ne marchera qu'une 
 
 ## Oiseaux, échelle et cartes
 
-Tout est à l'échelle réelle, en mètres. Chaque oiseau a son **envergure réelle** (`wingspan` dans `catalog.ts`) : mésange 19 cm, rouge-gorge 21 cm, hirondelle 30 cm, pie 55 cm, hulotte 95 cm, buse 1,20 m, **gypaète barbu 2,70 m**. L'envergure fixe la taille du modèle, la distance de la caméra, le champ de vision (80° pour une mésange, 58° pour un gypaète), la vitesse, le rayon de collision et l'altitude de départ (`cameraFor` dans `engine.ts`). Avec une mésange, on passe par une porte ; pas avec un gypaète.
+Tout est à l'échelle réelle, en mètres. **Colibri** (11 cm, battements très rapides) : il fait du **sur place** tant que Maj est maintenue — il s'arrête net, se redresse, pivote sur lui-même (gauche/droite) et monte ou descend à la verticale (haut/bas).
+
+**Se poser** (Ctrl, tous les oiseaux) : l'oiseau freine et descend jusqu'à la surface en dessous (sol, table, toit, rebord…), sort les pattes et replie les ailes. Posé, il **avance en sautillant** (haut), recule (bas), tourne sur place (gauche/droite) ; il repart en battant des ailes ou avec Ctrl. S'il saute du bord d'une table, il tombe puis rouvre les ailes. La taille des sauts dépend de l'oiseau.
+
+Chaque oiseau a son **envergure réelle** (`wingspan` dans `catalog.ts`) : colibri 11 cm, mésange 19 cm, rouge-gorge 21 cm, hirondelle 30 cm, pie 55 cm, hulotte 95 cm, buse 1,20 m, **gypaète barbu 2,70 m**. L'envergure fixe la taille du modèle, la distance de la caméra, le champ de vision (80° pour une mésange, 58° pour un gypaète), la vitesse, le rayon de collision et l'altitude de départ (`cameraFor` dans `engine.ts`). Avec une mésange, on passe par une porte ; pas avec un gypaète.
 
 **Carte « La maison »** : c'est la maquette 3D de la maison (artifact « Maison de Robin – maquette 3D »), exportée dans `public/cartes/maison.glb` (675 Ko, compressé meshopt + WebP) avec `public/cartes/maison-collisions.json` (≈ 2 300 boîtes : murs, meubles, escaliers, toit). Les vitres sont traversables (fenêtres « ouvertes ») et les portes sont ouvertes. Départ au fond du jardin, face à la maison. Le fichier n'est téléchargé que si on choisit cette carte, puis gardé sur le téléphone.
 
@@ -47,8 +51,12 @@ Textures : `herbe.jpg`, `terre.jpg`, `terre-normale.jpg` viennent de l'applicati
 |---|---|---|---|
 | Diriger | Stick gauche (ou croix) | Flèches / ZQSD | Pouce gauche (joystick qui apparaît sous le doigt) ou inclinaison |
 | Battre des ailes | A ou gâchette droite | Espace | Bouton 🪽 |
+| Sur place (colibri, maintenir) | LB | Maj | Bouton ⏸️ (si colibri) |
+| Se poser / repartir | B | Ctrl | Bouton ⬇️ / ⬆️ |
 | Pause | Menu / Affichage | Échap ou P | Bouton ⏸ |
 | Menu d'accueil | Croix ←/→ oiseau, ↑/↓ décor, A décoller | souris | doigt |
+
+Toutes ces touches (clavier et manette, 2 emplacements par action) et le stick qui dirige se changent dans le **menu pause → Association des touches** ; elles sont enregistrées sur l'appareil. Échap et le bouton Menu mettent toujours en pause.
 
 La manette Xbox est lue avec la Gamepad API du navigateur (Chrome, Edge, Firefox), en USB ou Bluetooth. Il faut appuyer sur un bouton une première fois pour que le navigateur la détecte.
 

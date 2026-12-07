@@ -5,9 +5,22 @@
 
   let {
     invertY = false,
+    canHover = false,
+    perched = false,
     onstick,
     onflap,
-  }: { invertY?: boolean; onstick: (c: Controls) => void; onflap: (on: boolean) => void } = $props();
+    onhover,
+    onland,
+  }: {
+    invertY?: boolean;
+    canHover?: boolean;
+    perched?: boolean;
+    onstick: (c: Controls) => void;
+    onflap: (on: boolean) => void;
+    onhover?: (on: boolean) => void;
+    onland?: (on: boolean) => void;
+  } = $props();
+  let hovering = $state(false);
 
   const RADIUS = 60;
   let pointer = $state<number | null>(null);
@@ -80,7 +93,63 @@
   🪽
 </button>
 
+<div class="extra">
+  <button
+    class="small-btn"
+    aria-label={perched ? 'Repartir' : 'Se poser'}
+    onpointerdown={(e) => {
+      e.preventDefault();
+      onland?.(true);
+    }}
+    onpointerup={() => onland?.(false)}
+    onpointercancel={() => onland?.(false)}
+    onpointerleave={() => onland?.(false)}
+    oncontextmenu={(e) => e.preventDefault()}
+  >
+    {perched ? '⬆️' : '⬇️'}
+  </button>
+  {#if canHover}
+    <button
+      class="small-btn"
+      class:on={hovering}
+      aria-label="Sur place (maintenir)"
+      onpointerdown={(e) => {
+        e.preventDefault();
+        hovering = true;
+        onhover?.(true);
+      }}
+      onpointerup={() => ((hovering = false), onhover?.(false))}
+      onpointercancel={() => ((hovering = false), onhover?.(false))}
+      onpointerleave={() => ((hovering = false), onhover?.(false))}
+      oncontextmenu={(e) => e.preventDefault()}
+    >
+      ⏸️
+    </button>
+  {/if}
+</div>
+
 <style>
+  .extra {
+    position: absolute;
+    right: max(1.2rem, env(safe-area-inset-right));
+    bottom: calc(max(1.2rem, env(safe-area-inset-bottom)) + 100px);
+    display: flex;
+    gap: 0.6rem;
+  }
+  .small-btn {
+    width: 60px;
+    height: 60px;
+    font-size: 1.5rem;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.6);
+    background: rgba(255, 255, 255, 0.22);
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .small-btn.on {
+    background: rgba(255, 255, 255, 0.5);
+  }
   .stick-zone {
     position: absolute;
     left: 0;

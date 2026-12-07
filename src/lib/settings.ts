@@ -1,6 +1,6 @@
 // Réglages gardés uniquement sur l'appareil (vol libre : rien à partager dans la famille).
 import { BIRDS, DECORS } from './catalog';
-import type { Tilt } from './controls';
+import { DEFAULT_BINDINGS, parseBindings, type Bindings, type Tilt } from './controls';
 
 export interface Settings {
   bird: string;
@@ -15,18 +15,21 @@ export interface Settings {
   vibrate: boolean;
   /** Graphismes : auto = réalistes sur PC, standard sur téléphone. */
   graphics: Graphics;
+  /** Association des touches (clavier et manette). */
+  bindings: Bindings;
 }
 
 export type Graphics = 'auto' | 'standard' | 'realiste';
 
 export const DEFAULTS: Settings = {
-  bird: BIRDS[0].id,
+  bird: 'mesange',
   decor: 'jardin',
   tilt: false,
   tiltNeutral: null,
   invertY: false,
   vibrate: true,
   graphics: 'auto',
+  bindings: DEFAULT_BINDINGS,
 };
 
 /** Faut-il activer les graphismes réalistes ? Jamais sur téléphone (trop lourd). */
@@ -54,6 +57,7 @@ export function parseSettings(raw: unknown): Settings {
     invertY: bool('invertY'),
     vibrate: bool('vibrate'),
     graphics: o.graphics === 'standard' || o.graphics === 'realiste' ? o.graphics : 'auto',
+    bindings: parseBindings(o.bindings),
   };
 }
 

@@ -2,14 +2,15 @@
 // Remplaçable plus tard par un modèle .glb (GLTFLoader) sans toucher au reste.
 import * as THREE from 'three';
 import type { BirdSpec } from '../lib/catalog';
+import type { FlightState } from './flight';
 
 /** Envergure du modèle construit ici, avant mise à l'échelle (ailes de longueur 1). */
 export const modelWingspan = (wing = 1) => 2 * (0.32 + 1.15 * wing);
 
 export interface BirdModel {
   root: THREE.Group;
-  /** Anime les ailes : phase 0..2π. */
-  setFlap(phase: number, gliding: boolean): void;
+  /** Anime l'oiseau selon son état : ailes, pattes, posture. */
+  animate(s: Pick<FlightState, 'mode' | 'flapPhase' | 'grounded'>, flapping: boolean): void;
   dispose(): void;
 }
 
@@ -41,12 +42,34 @@ export function buildBird(b: BirdSpec): BirdModel {
   head.position.set(0, 0.28, -0.62);
   body.add(head);
 
-  // Bec.
-  const beakGeo = geo(new THREE.ConeGeometry(0.09, 0.28, 4));
+  // Bec (long et fin pour le colibri).
+  const beakK = b.shape?.beak ?? 1;
+  const beakGeo = geo(new THREE.ConeGeometry(0.09 / Math.sqrt(beakK), 0.28 * beakK, 4));
   beakGeo.rotateX(-Math.PI / 2);
   const beak = new THREE.Mesh(beakGeo, mat(b.colors.beak));
-  beak.position.set(0, 0.24, -0.98);
+  beak.position.set(0, 0.24, -0.84 - 0.14 * beakK);
   body.add(beak);
+
+  // Gorge colorée (gorge rubis du colibri).
+  if (b.colors.throat) {
+    const throat = new THREE.Mesh(geo(new THREE.IcosahedronGeometry(0.2, 1)), mat(b.colors.throat));
+    throat.scale.set(1, 0.7, 0.9);
+    throat.position.set(0, 0.1, -0.7);
+    body.add(throat);
+  }
+
+  // Pattes : rentrées en vol, sorties pour se poser.
+  const legMat = mat(b.colors.beak);
+  const legGeo = geo(new THREE.CylinderGeometry(0.03, 0.03, 0.34, 4));
+  legGeo.translate(0, -0.17, 0);
+  const legs = new THREE.Group();
+  for (const sx of [-1, 1]) {
+    const leg = new THREE.Mesh(legGeo, legMat);
+    leg.position.set(sx * 0.16, -0.25, 0.05);
+    legs.add(leg);
+  }
+  legs.visible = false;
+  body.add(legs);
 
   // Yeux.
   const eyeMat = mat('#111111');
@@ -86,11 +109,30 @@ export function buildBird(b: BirdSpec): BirdModel {
 
   return {
     root,
-    setFlap(phase, gliding) {
-      const amp = gliding ? 0.12 : 0.85;
-      const a = Math.sin(phase) * amp + (gliding ? 0.05 : 0.1);
-      wings[0].rotation.z = -a;
-      wings[1].rotation.z = a;
+    animate(s, flapping) {
+      const [left, right] = wings;
+      legs.visible = s.mode === 'perched' || s.mode === 'landing';
+      if (s.mode === 'perched') {
+        // Ailes repliées le long du corps.
+        left.rotation.set(0, 1.4, 0.15);
+        right.rotation.set(0, -1.4, -0.15);
+        left.scale.x = right.scale.x = 0.62;
+        return;
+      }
+      left.scale.x = right.scale.x = 1;
+      if (s.mode === 'hover') {
+        // Sur place : battements amples en « 8 », ailes balayées d'avant en arrière.
+        const a = Math.sin(s.flapPhase) * 0.9;
+        const sweep = Math.cos(s.flapPhase) * 0.6;
+        left.rotation.set(0, sweep, -a * 0.5 - 0.1);
+        right.rotation.set(0, -sweep, a * 0.5 + 0.1);
+        return;
+      }
+      const gliding = !flapping && s.mode === 'fly';
+      const amp = s.mode === 'landing' ? 0.45 : gliding ? 0.12 : 0.85;
+      const a = Math.sin(s.flapPhase) * amp + (gliding ? 0.05 : 0.1);
+      left.rotation.set(0, 0, -a);
+      right.rotation.set(0, 0, a);
     },
     dispose() {
       for (const g of geos) g.dispose();

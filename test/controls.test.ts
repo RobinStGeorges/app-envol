@@ -53,7 +53,7 @@ describe('manette Xbox', () => {
   });
   it('croix directionnelle en secours', () => {
     const c = readGamepad(pad([0, 0], [XBOX.LEFT, XBOX.DOWN]));
-    expect(c).toEqual({ turn: -1, climb: -1, flap: false });
+    expect(c).toMatchObject({ turn: -1, climb: -1, flap: false });
   });
   it('pas de manette = neutre', () => {
     expect(readGamepad(null)).toEqual(NEUTRAL);
@@ -69,8 +69,8 @@ describe('manette Xbox', () => {
 
 describe('clavier', () => {
   it('flèches et ZQSD (codes physiques WASD)', () => {
-    expect(readKeyboard(new Set(['ArrowLeft', 'ArrowUp']))).toEqual({ turn: -1, climb: 1, flap: false });
-    expect(readKeyboard(new Set(['KeyD', 'KeyS', 'Space']))).toEqual({ turn: 1, climb: -1, flap: true });
+    expect(readKeyboard(new Set(['ArrowLeft', 'ArrowUp']))).toMatchObject({ turn: -1, climb: 1, flap: false });
+    expect(readKeyboard(new Set(['KeyD', 'KeyS', 'Space']))).toMatchObject({ turn: 1, climb: -1, flap: true });
     expect(readKeyboard(new Set(['ArrowLeft', 'ArrowRight'])).turn).toBe(0);
   });
 });
@@ -117,6 +117,55 @@ describe('inclinaison', () => {
 describe('fusion', () => {
   it('la source la plus forte gagne sur chaque axe', () => {
     const c = mergeControls({ turn: 0.2, climb: -0.9, flap: false }, { turn: -0.6, climb: 0.1, flap: true }, NEUTRAL);
-    expect(c).toEqual({ turn: -0.6, climb: -0.9, flap: true });
+    expect(c).toMatchObject({ turn: -0.6, climb: -0.9, flap: true });
+  });
+});
+
+import { assign, DEFAULT_BINDINGS, parseBindings, type Bindings } from '../src/lib/controls';
+import { keyLabel, padLabel } from '../src/lib/keyLabels';
+
+describe('association des touches', () => {
+  it('changer une touche la retire des autres actions (pas de doublon)', () => {
+    // Espace (battre des ailes) devient « Monter » : il n'est plus associé à « Battre des ailes ».
+    const b = assign(DEFAULT_BINDINGS, 'keys', 'up', 0, 'Space');
+    expect(b.keys.up).toEqual(['Space', 'KeyW']);
+    expect(b.keys.flap).toEqual([]);
+    expect(DEFAULT_BINDINGS.keys.flap).toEqual(['Space']); // l'original n'est pas modifié
+  });
+  it('emplacement secondaire, effacement, limite de 2', () => {
+    let b = assign(DEFAULT_BINDINGS, 'keys', 'flap', 1, 'ShiftLeft');
+    expect(b.keys.flap).toEqual(['Space', 'ShiftLeft']);
+    b = assign(b, 'keys', 'flap', 0, null);
+    expect(b.keys.flap).toEqual(['ShiftLeft']);
+    b = assign(b, 'keys', 'flap', 5, 'KeyF');
+    expect(b.keys.flap.length).toBeLessThanOrEqual(2);
+  });
+  it('les nouvelles touches pilotent l’oiseau', () => {
+    const b = assign(DEFAULT_BINDINGS, 'keys', 'flap', 0, 'KeyF');
+    expect(readKeyboard(new Set(['KeyF']), false, b).flap).toBe(true);
+    expect(readKeyboard(new Set(['Space']), false, b).flap).toBe(false);
+  });
+  it('manette : bouton réassigné et stick droit', () => {
+    let b: Bindings = assign(DEFAULT_BINDINGS, 'pad', 'flap', 0, XBOX.B);
+    expect(readGamepad(pad([0, 0], [XBOX.B]), false, b).flap).toBe(true);
+    expect(readGamepad(pad([0, 0], [XBOX.A]), false, b).flap).toBe(false); // A retiré (remplacé)
+    b = { ...b, stick: 'right' };
+    expect(readGamepad(pad([0, 0, 1, -1]), false, b)).toMatchObject({ turn: 1, climb: 1 });
+    expect(readGamepad(pad([1, -1, 0, 0]), false, b)).toMatchObject({ turn: 0, climb: -0 });
+  });
+  it('lecture tolérante des associations enregistrées', () => {
+    expect(parseBindings(null)).toEqual(DEFAULT_BINDINGS);
+    const p = parseBindings({ keys: { up: ['KeyI', 42, ''], left: 'oups' }, pad: { flap: [3, -1, 1.5, 99] }, stick: 'right' });
+    expect(p.keys.up).toEqual(['KeyI']);
+    expect(p.keys.left).toEqual(DEFAULT_BINDINGS.keys.left);
+    expect(p.pad.flap).toEqual([3]);
+    expect(p.stick).toBe('right');
+  });
+  it('noms lisibles', () => {
+    expect(keyLabel('Space')).toBe('Espace');
+    expect(keyLabel('KeyW', 'z')).toBe('Z'); // AZERTY : la touche W physique affiche Z
+    expect(keyLabel('Digit3')).toBe('3');
+    expect(padLabel(XBOX.RT)).toBe('RT');
+    expect(padLabel(XBOX.LEFT)).toBe('Croix ←');
   });
 });

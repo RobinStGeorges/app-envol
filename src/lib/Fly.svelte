@@ -3,11 +3,14 @@
   import { onMount } from 'svelte';
   import type { BirdSpec, DecorSpec } from './catalog';
   import type { Settings } from './settings';
-  import { XBOX, type Controls } from './controls';
+  import { XBOX, keyHas, padHas, type Bindings, type Controls } from './controls';
+  import KeyBindings from './KeyBindings.svelte';
   import { createInputHub } from './inputHub';
   import { watchPadButtons } from './padMenu';
   import TouchControls from './TouchControls.svelte';
   import { useRealistic } from './settings';
+  import { keyLabel, padLabel } from './keyLabels';
+  import type { FlightMode } from '../game/flight';
   import { isPhone } from './device';
   import { startEngine, type Engine } from '../game/engine';
 
@@ -18,6 +21,7 @@
     onexit,
     oncalibrate,
     onstandard,
+    onbindings,
   }: {
     bird: BirdSpec;
     decor: DecorSpec;
@@ -26,11 +30,43 @@
     oncalibrate?: (neutral: { beta: number; gamma: number }) => void;
     /** Repasser en graphismes standard (proposé si le PC n'arrive pas à suivre). */
     onstandard?: () => void;
+    onbindings?: (b: Bindings) => void;
   } = $props();
+
+  /** Écran affiché pendant la pause : menu principal ou association des touches. */
+  let menu = $state<'pause' | 'touches'>('pause');
 
   // svelte-ignore state_referenced_locally
   const realistic = useRealistic(settings, isPhone());
   let slow = $state(false);
+  let mode = $state<FlightMode>('fly');
+  let toast = $state('');
+  let toastTimer = 0;
+  function showToast(t: string) {
+    toast = t;
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => (toast = ''), 2200);
+  }
+  // Nom de la touche (ou du bouton) associé à une action, pour les aides à l'écran.
+  const keyFor = (a: 'up' | 'down' | 'flap' | 'land' | 'hover') => {
+    if (padConnected) {
+      const b = settings.bindings.pad[a][0];
+      return b !== undefined ? padLabel(b) : '—';
+    }
+    const k = settings.bindings.keys[a][0];
+    return k ? keyLabel(k) : '—';
+  };
+  const hint = $derived.by(() => {
+    if (coarse && !padConnected) {
+      if (mode === 'perched') return 'Posé · glisse vers le haut pour sautiller · 🪽 ou ⬆️ pour repartir';
+      if (mode === 'hover') return 'Sur place · haut/bas pour monter ou descendre · gauche/droite pour pivoter';
+      return mode === 'landing' ? 'Atterrissage…' : '';
+    }
+    if (mode === 'perched') return `Posé · ${keyFor('up')} sautiller · ${keyFor('flap')} ou ${keyFor('land')} pour repartir`;
+    if (mode === 'hover') return `Sur place · ${keyFor('up')} / ${keyFor('down')} monter ou descendre · relâcher ${keyFor('hover')} pour repartir`;
+    if (mode === 'landing') return 'Atterrissage…';
+    return '';
+  });
   let slowCount = 0;
 
   let canvas: HTMLCanvasElement;
@@ -45,12 +81,17 @@
   const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 
   // svelte-ignore state_referenced_locally
-  const hub = createInputHub({ invertY: settings.invertY, tilt: settings.tilt, tiltNeutral: settings.tiltNeutral });
-  $effect(() => hub.setOptions({ invertY: settings.invertY, tilt: settings.tilt, tiltNeutral: settings.tiltNeutral }));
+  const hub = createInputHub({ invertY: settings.invertY, tilt: settings.tilt, tiltNeutral: settings.tiltNeutral, bindings: settings.bindings });
+  $effect(() =>
+    hub.setOptions({ invertY: settings.invertY, tilt: settings.tilt, tiltNeutral: settings.tiltNeutral, bindings: settings.bindings }),
+  );
 
   let lastFlap = false;
+  let lastHover = false;
   function readControls(): Controls {
     const c = hub.read();
+    if (c.hover && !lastHover && !bird.canHover) showToast(`Seul le colibri sait faire du sur place`);
+    lastHover = !!c.hover;
     if (c.flap && !lastFlap && settings.vibrate && coarse) navigator.vibrate?.(12);
     lastFlap = c.flap;
     return c;
@@ -58,6 +99,7 @@
 
   function setPaused(p: boolean) {
     paused = p;
+    if (!p) menu = 'pause';
     if (p) engine?.pause();
     else engine?.resume();
   }
@@ -75,7 +117,10 @@
       decor,
       readControls,
       realistic,
-      onFrame: (_s, above) => (altitude = above),
+      onFrame: (st, above) => {
+        altitude = above;
+        if (st.mode !== mode) mode = st.mode;
+      },
       onFps: (fps) => {
         // Trois mesures de suite sous 24 images/s en mode réaliste : on propose le mode standard.
         slowCount = realistic && fps < 24 ? slowCount + 1 : 0;
@@ -101,15 +146,19 @@
 
     const stopPad = watchPadButtons(
       (b) => {
-        if (b === XBOX.MENU || b === XBOX.VIEW) setPaused(!paused);
+        if (menu === 'touches') return; // le sous-menu gère lui-même la manette
+        if (b === XBOX.MENU || padHas(settings.bindings, 'pause', b)) setPaused(!paused);
         else if (paused && (b === XBOX.A || b === XBOX.B)) setPaused(false);
         else if (paused && b === XBOX.Y) leave();
+        else if (paused && b === XBOX.X) menu = 'touches';
       },
       (c) => (padConnected = c),
     );
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Escape' || e.code === 'KeyP') setPaused(!paused);
+      if (menu === 'touches') return;
+      // Échap met toujours en pause (même si la touche de pause a été changée ou effacée).
+      if (e.code === 'Escape' || keyHas(settings.bindings, 'pause', e.code)) setPaused(!paused);
     };
     const onVis = () => {
       if (document.hidden) setPaused(true);
@@ -159,7 +208,15 @@
     {/if}
 
     {#if coarse}
-      <TouchControls invertY={settings.invertY} onstick={(c) => hub.setTouch(c)} onflap={(on) => hub.setTouchFlap(on)} />
+      <TouchControls
+        invertY={settings.invertY}
+        canHover={!!bird.canHover}
+        perched={mode === 'perched'}
+        onstick={(c) => hub.setTouch(c)}
+        onflap={(on) => hub.setTouchFlap(on)}
+        onhover={(on) => hub.setTouchHover(on)}
+        onland={(on) => hub.setTouchLand(on)}
+      />
     {/if}
 
     {#if slow && !paused}
@@ -170,11 +227,19 @@
       </div>
     {/if}
 
+    {#if (hint || toast) && !paused && !loading}
+      <p class="mode-hint" role="status">{toast || hint}</p>
+    {/if}
+
     {#if portrait && !paused}
       <p class="rotate">Tourne ton téléphone à l'horizontale pour mieux voler</p>
     {/if}
 
-    {#if paused}
+    {#if paused && menu === 'touches'}
+      <div class="overlay">
+        <KeyBindings bindings={settings.bindings} {padConnected} onchange={(b) => onbindings?.(b)} onback={() => (menu = 'pause')} />
+      </div>
+    {:else if paused}
       <div class="overlay">
         <div class="fc-card stack center menu">
           <h2>Pause</h2>
@@ -183,9 +248,12 @@
             <button class="fc-btn fc-btn-block" onclick={calibrate}>Recalibrer l'inclinaison</button>
             <p class="fc-muted small">Tiens le téléphone comme pour voler tout droit, puis appuie.</p>
           {/if}
+          {#if !coarse || padConnected}
+            <button class="fc-btn fc-btn-block" onclick={() => (menu = 'touches')}>⌨️ 🎮 Association des touches</button>
+          {/if}
           <button class="fc-btn fc-btn-block" onclick={leave}>Changer d'oiseau ou de décor</button>
           {#if padConnected}
-            <p class="fc-muted small">Manette : A reprendre · Y quitter</p>
+            <p class="fc-muted small">Manette : A reprendre · X touches · Y quitter</p>
           {/if}
         </div>
       </div>
@@ -270,6 +338,20 @@
   }
   .slow .fc-btn {
     min-height: 44px;
+  }
+  .mode-hint {
+    position: absolute;
+    left: 50%;
+    bottom: max(1.2rem, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    max-width: min(90vw, 640px);
+    margin: 0;
+    padding: 0.45rem 0.9rem;
+    color: #fff;
+    text-align: center;
+    background: rgba(0, 0, 0, 0.45);
+    border-radius: 12px;
+    pointer-events: none;
   }
   .loading {
     color: #fff;
