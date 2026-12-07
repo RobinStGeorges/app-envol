@@ -13,10 +13,11 @@ SRC, T, OUT = sys.argv[1], sys.argv[2].rstrip('/') + '/', sys.argv[3]
 CHROME = sys.argv[4] if len(sys.argv) > 4 else None
 JS = r"""
 async () => {
-  const {scene,UP,DOWN,JARDIN,grenierG,roofG,toitExt,west,ceilE,labR,labE,labS,labJ,doors,ren} = window.__EXP();
+  const {scene,ground,UP,DOWN,JARDIN,grenierG,roofG,toitExt,west,ceilE,labR,labE,labS,labJ,doors,ren} = window.__EXP();
   // Tout afficher : étage, grenier, toit extérieur, sous-sol, jardin ; masquer les étiquettes.
   for (const g of [UP, DOWN, JARDIN, grenierG, roofG, toitExt, west, ceilE]) g.visible = true;
-  for (const g of [labR, labE, labS, labJ]) g.visible = false;
+  // Étiquettes et plans de fond gris autour du terrain (Envol pose son propre terrain) masqués.
+  for (const g of [labR, labE, labS, labJ, ground]) g.visible = false;
   ren.clippingPlanes = [];
   for (const d of doors) d.tgt = (d.fixed ?? 1.45);
   await new Promise(r => setTimeout(r, 1500));
@@ -46,6 +47,8 @@ async () => {
   // Export glTF binaire (sans lumières ni étiquettes).
   const lights = []; scene.traverse(o => { if (o.isLight || o.isSprite) lights.push(o); });
   lights.forEach(l => l.visible = false);
+  // Cages en fil de fer (suspensions) : le glTF ne connaît pas le mode fil de fer, elles sortiraient en cylindres noirs pleins.
+  scene.traverse(o => { if (o.isMesh && [].concat(o.material).some(m => m.wireframe)) o.visible = false; });
   const buf = await new Promise((res, rej) => new THREE.GLTFExporter().parse(scene, res, { binary: true, onlyVisible: true, maxTextureSize: 512 }));
   const bytes = new Uint8Array(buf); let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return { glb: btoa(bin), cols, skipped };
@@ -60,7 +63,7 @@ async def main():
         await pg.route('**/OrbitControls.js', lambda r: r.fulfill(path=T+'examples/js/controls/OrbitControls.js'))
         src = open(SRC).read()
         assert src.count('function setView(k)') == 1
-        src = src.replace('function setView(k)', 'window.__EXP=()=>({scene,UP,DOWN,JARDIN,grenierG,roofG,toitExt,west,ceilE,labR,labE,labS,labJ,doors,ren});function setView(k)')
+        src = src.replace('function setView(k)', 'window.__EXP=()=>({scene,ground,UP,DOWN,JARDIN,grenierG,roofG,toitExt,west,ceilE,labR,labE,labS,labJ,doors,ren});function setView(k)')
         html = src.replace('</body>', '<script src="https://x.invalid/GLTFExporter.js"></script></body>')
         await pg.route('**/GLTFExporter.js', lambda r: r.fulfill(path=T+'examples/js/exporters/GLTFExporter.js'))
         open('/tmp/maison_export.html','w').write(html)

@@ -18,9 +18,16 @@ export default defineConfig({
         navigateFallbackAllowlist: [/^\/envol\/(index\.html)?$/],
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,svg}'],
+        // Le mode réaliste (PC) n'est jamais pré-téléchargé : les téléphones ne l'utilisent pas.
+        globIgnores: ['**/realiste-*.js', '**/ez-tree*.js'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024, // Three.js pèse ~700 Ko
         // Cartes en modèle 3D (maison) : gardées sur le téléphone après la première visite.
         runtimeCaching: [
+          {
+            urlPattern: /\/envol\/(textures\/|assets\/(realiste|ez-tree)[^/]*\.js$)/,
+            handler: 'CacheFirst',
+            options: { cacheName: 'envol-realiste', cacheableResponse: { statuses: [0, 200] } },
+          },
           {
             urlPattern: /\/envol\/cartes\//,
             handler: 'StaleWhileRevalidate',

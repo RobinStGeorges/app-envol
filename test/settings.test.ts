@@ -44,3 +44,26 @@ describe('catalogue', () => {
     expect(heightAt(200, 0, mer)).toBeGreaterThan(0); // la plage à l'est
   });
 });
+
+import { useRealistic } from '../src/lib/settings';
+import { decorPlacements } from '../src/game/world';
+import { decorById } from '../src/lib/catalog';
+
+describe('graphismes réalistes', () => {
+  it('auto : réalistes sur PC, jamais sur téléphone', () => {
+    expect(useRealistic({ graphics: 'auto' }, false)).toBe(true);
+    expect(useRealistic({ graphics: 'auto' }, true)).toBe(false);
+    expect(useRealistic({ graphics: 'realiste' }, true)).toBe(false);
+    expect(useRealistic({ graphics: 'standard' }, false)).toBe(false);
+  });
+  it('réglage lu de façon tolérante', () => {
+    expect(parseSettings({ graphics: 'ultra' }).graphics).toBe('auto');
+    expect(parseSettings({ graphics: 'standard' }).graphics).toBe('standard');
+  });
+  it('emplacements des arbres reproductibles, plus nombreux en mode réaliste', () => {
+    const d = decorById('foret');
+    expect(decorPlacements(d)).toEqual(decorPlacements(d));
+    expect(decorPlacements(d, 3).length).toBeGreaterThan(decorPlacements(d).length * 2.5);
+    expect(decorPlacements(decorById('mer')).every((p) => p.y >= 0.3)).toBe(true); // rien sous l'eau
+  });
+});

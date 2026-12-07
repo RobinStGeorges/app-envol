@@ -13,7 +13,11 @@ export interface Settings {
   invertY: boolean;
   /** Vibrations au battement d'ailes. */
   vibrate: boolean;
+  /** Graphismes : auto = réalistes sur PC, standard sur téléphone. */
+  graphics: Graphics;
 }
+
+export type Graphics = 'auto' | 'standard' | 'realiste';
 
 export const DEFAULTS: Settings = {
   bird: BIRDS[0].id,
@@ -22,7 +26,14 @@ export const DEFAULTS: Settings = {
   tiltNeutral: null,
   invertY: false,
   vibrate: true,
+  graphics: 'auto',
 };
+
+/** Faut-il activer les graphismes réalistes ? Jamais sur téléphone (trop lourd). */
+export function useRealistic(s: Pick<Settings, 'graphics'>, isPhone: boolean): boolean {
+  if (isPhone) return false;
+  return s.graphics !== 'standard';
+}
 
 const KEY = 'envol:settings';
 
@@ -42,6 +53,7 @@ export function parseSettings(raw: unknown): Settings {
     tiltNeutral,
     invertY: bool('invertY'),
     vibrate: bool('vibrate'),
+    graphics: o.graphics === 'standard' || o.graphics === 'realiste' ? o.graphics : 'auto',
   };
 }
 

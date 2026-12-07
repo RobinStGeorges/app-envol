@@ -6,6 +6,8 @@
   import { XBOX } from './controls';
   import { watchPadButtons } from './padMenu';
   import { requestTiltPermission } from './inputHub';
+  import { useRealistic } from './settings';
+  import { isPhone } from './device';
 
   let {
     settings,
@@ -16,6 +18,8 @@
   let padConnected = $state(false);
   let tiltError = $state('');
   const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+  const phone = isPhone();
+  const realistic = $derived(useRealistic(settings, phone));
 
   const set = (patch: Partial<Settings>) => onchange({ ...settings, ...patch });
 
@@ -88,6 +92,16 @@
       {/each}
     </div>
   </section>
+
+  {#if !phone}
+    <label class="toggle fc-card realistic">
+      <input type="checkbox" checked={realistic} onchange={() => set({ graphics: realistic ? 'standard' : 'realiste' })} />
+      <span>
+        <strong>Graphismes réalistes</strong>
+        <span class="fc-muted small">Ciel, ombres, vrais arbres, herbe, eau. Pour PC avec carte graphique (premier chargement ~5 Mo).</span>
+      </span>
+    </label>
+  {/if}
 
   <button class="fc-btn fc-btn-primary fc-btn-block go" onclick={takeOff}>Décoller</button>
 
@@ -183,6 +197,22 @@
     width: 22px;
     height: 22px;
     accent-color: var(--fc-primary);
+  }
+  .realistic {
+    align-items: flex-start;
+    padding: 0.7rem 0.9rem;
+  }
+  .realistic input {
+    margin-top: 0.15rem;
+    flex-shrink: 0;
+  }
+  .realistic > span {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+  .small {
+    font-size: 0.88rem;
   }
   .help p {
     margin: 0.3rem 0;

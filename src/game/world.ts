@@ -1,8 +1,25 @@
 // Construction Three.js d'un décor : ciel, lumière, relief, eau, arbres/rochers, étoiles.
+// En mode « Réaliste », les arbres low-poly ne sont pas construits : le module realiste.ts
+// pose de vrais arbres aux mêmes emplacements (liste `placements`).
 import * as THREE from 'three';
 import type { DecorSpec } from '../lib/catalog';
 import type { Colliders } from './colliders';
 import { CEILING, heightAt, mulberry32, seedOf, WORLD_RADIUS } from './terrain';
+
+export type PropKind = 'conifer' | 'leafy' | 'rock';
+
+/** Un élément posé au sol (arbre, rocher), indépendamment de la façon de le dessiner. */
+export interface Placement {
+  kind: PropKind;
+  x: number;
+  y: number;
+  z: number;
+  /** Échelle relative (≈ 0,7 à 1,8). */
+  s: number;
+  /** Rotation autour de la verticale. */
+  rot: number;
+  color: string;
+}
 
 /** Ce que le moteur doit savoir d'une carte, une fois construite. */
 export interface WorldInfo {
@@ -13,10 +30,83 @@ export interface WorldInfo {
   centerZ: number;
   ceiling: number;
   colliders: Colliders | null;
+  /** Arbres et rochers à poser (déjà construits en low-poly sauf si `props: false`). */
+  placements: Placement[];
+  /** Maillages du sol et de l'eau, pour que le mode réaliste change leurs matériaux. */
+  ground: THREE.Mesh[];
+  water: THREE.Mesh | null;
+  /** Zones où ne pas faire pousser d'herbe (maison, rue…). */
+  noGrass?: (x: number, z: number) => boolean;
   dispose: () => void;
 }
 
-export function buildWorld(scene: THREE.Scene, d: DecorSpec): WorldInfo {
+export interface BuildOptions {
+  /** Construire les arbres/rochers low-poly (false en mode réaliste). */
+  props: boolean;
+}
+
+/** Emplacements reproductibles des éléments d'un décor généré (fonction pure). */
+export function decorPlacements(d: DecorSpec, factor = 1): Placement[] {
+  const rnd = mulberry32(seedOf(d.id));
+  const out: Placement[] = [];
+  for (let i = 0; i < d.density * factor; i++) {
+    const a = rnd() * Math.PI * 2;
+    const r = 18 + Math.sqrt(rnd()) * WORLD_RADIUS * 1.05;
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r;
+    const y = heightAt(x, z, d);
+    const color = d.props[Math.floor(rnd() * d.props.length)];
+    const s = 0.7 + rnd() * 1.1;
+    const k = rnd();
+    const rot = rnd() * Math.PI * 2;
+    if (d.water && y < 0.3) continue; // rien sous l'eau
+    const kind: PropKind = d.id === 'montagne' && k < 0.55 ? 'rock' : k < 0.6 ? 'conifer' : 'leafy';
+    out.push({ kind, x, y, z, s, rot, color });
+  }
+  return out;
+}
+
+/** Arbres et rochers low-poly (style standard). */
+export function buildLowPolyProps(scene: THREE.Scene, list: Placement[], track: <T extends { dispose(): void }>(x: T) => T) {
+  const trunkMat = track(new THREE.MeshLambertMaterial({ color: '#6b4a2e', flatShading: true }));
+  const mats = new Map<string, THREE.Material>();
+  const mat = (c: string) => mats.get(c) ?? (mats.set(c, track(new THREE.MeshLambertMaterial({ color: c, flatShading: true }))), mats.get(c)!);
+  const cone = track(new THREE.ConeGeometry(1, 1, 6));
+  const ball = track(new THREE.IcosahedronGeometry(1, 0));
+  const trunk = track(new THREE.CylinderGeometry(0.25, 0.35, 1, 5));
+  const rock = track(new THREE.DodecahedronGeometry(1, 0));
+  for (const { kind, x, y, z, s, rot, color } of list) {
+    const m = mat(color);
+    if (kind === 'rock') {
+      const r = new THREE.Mesh(rock, m);
+      r.position.set(x, y + s, z);
+      r.scale.setScalar(s * 2.2);
+      r.rotation.set(rot, rot * 0.7, 0);
+      scene.add(r);
+    } else if (kind === 'conifer') {
+      const t = new THREE.Mesh(trunk, trunkMat);
+      t.scale.set(s, s * 2, s);
+      t.position.set(x, y + s, z);
+      const c1 = new THREE.Mesh(cone, m);
+      c1.scale.set(s * 2.4, s * 4, s * 2.4);
+      c1.position.set(x, y + s * 3.6, z);
+      const c2 = new THREE.Mesh(cone, m);
+      c2.scale.set(s * 1.8, s * 3, s * 1.8);
+      c2.position.set(x, y + s * 5.4, z);
+      scene.add(t, c1, c2);
+    } else {
+      const t = new THREE.Mesh(trunk, trunkMat);
+      t.scale.set(s, s * 2.6, s);
+      t.position.set(x, y + s * 1.3, z);
+      const b = new THREE.Mesh(ball, m);
+      b.scale.setScalar(s * 2.3);
+      b.position.set(x, y + s * 3.8, z);
+      scene.add(t, b);
+    }
+  }
+}
+
+export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions = { props: true }): WorldInfo {
   const disposables: { dispose(): void }[] = [];
   const track = <T extends { dispose(): void }>(x: T) => (disposables.push(x), x);
 
@@ -30,73 +120,32 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec): WorldInfo {
 
   // Relief : un disque de terrain, en facettes (flatShading) pour le style low-poly.
   const size = WORLD_RADIUS * 2.6;
-  const geo = track(new THREE.PlaneGeometry(size, size, 96, 96));
+  const seg = opts.props ? 96 : 192; // plus fin en mode réaliste (lissé)
+  const geo = track(new THREE.PlaneGeometry(size, size, seg, seg));
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i), d));
   geo.computeVertexNormals();
   const groundMat = track(new THREE.MeshLambertMaterial({ color: d.ground, flatShading: true }));
-  scene.add(new THREE.Mesh(geo, groundMat));
+  const ground = new THREE.Mesh(geo, groundMat);
+  scene.add(ground);
 
+  let water: THREE.Mesh | null = null;
   if (d.water) {
     const wGeo = track(new THREE.PlaneGeometry(size, size));
     wGeo.rotateX(-Math.PI / 2);
     const wMat = track(new THREE.MeshLambertMaterial({ color: d.water, transparent: true, opacity: 0.85 }));
-    const water = new THREE.Mesh(wGeo, wMat);
+    water = new THREE.Mesh(wGeo, wMat);
     water.position.y = 0;
     scene.add(water);
   }
 
-  // Éléments posés au sol, placés de façon reproductible.
-  const rnd = mulberry32(seedOf(d.id));
-  const trunkMat = track(new THREE.MeshLambertMaterial({ color: '#6b4a2e', flatShading: true }));
-  const leafMats = d.props.map((c) => track(new THREE.MeshLambertMaterial({ color: c, flatShading: true })));
-  const cone = track(new THREE.ConeGeometry(1, 1, 6));
-  const ball = track(new THREE.IcosahedronGeometry(1, 0));
-  const trunk = track(new THREE.CylinderGeometry(0.25, 0.35, 1, 5));
-  const rock = track(new THREE.DodecahedronGeometry(1, 0));
-
-  for (let i = 0; i < d.density; i++) {
-    const a = rnd() * Math.PI * 2;
-    const r = 18 + Math.sqrt(rnd()) * WORLD_RADIUS * 1.05;
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r;
-    const y = heightAt(x, z, d);
-    if (d.water && y < 0.3) continue; // rien sous l'eau
-    const mat = leafMats[Math.floor(rnd() * leafMats.length)];
-    const s = 0.7 + rnd() * 1.1;
-    const kind = rnd();
-    if (d.id === 'montagne' && kind < 0.55) {
-      const m = new THREE.Mesh(rock, mat);
-      m.position.set(x, y + s, z);
-      m.scale.setScalar(s * 2.2);
-      m.rotation.set(rnd() * 3, rnd() * 3, 0);
-      scene.add(m);
-    } else if (kind < 0.6) {
-      // Sapin : tronc + deux cônes.
-      const t = new THREE.Mesh(trunk, trunkMat);
-      t.scale.set(s, s * 2, s);
-      t.position.set(x, y + s, z);
-      const c1 = new THREE.Mesh(cone, mat);
-      c1.scale.set(s * 2.4, s * 4, s * 2.4);
-      c1.position.set(x, y + s * 3.6, z);
-      const c2 = new THREE.Mesh(cone, mat);
-      c2.scale.set(s * 1.8, s * 3, s * 1.8);
-      c2.position.set(x, y + s * 5.4, z);
-      scene.add(t, c1, c2);
-    } else {
-      // Feuillu : tronc + boule à facettes.
-      const t = new THREE.Mesh(trunk, trunkMat);
-      t.scale.set(s, s * 2.6, s);
-      t.position.set(x, y + s * 1.3, z);
-      const b = new THREE.Mesh(ball, mat);
-      b.scale.setScalar(s * 2.3);
-      b.position.set(x, y + s * 3.8, z);
-      scene.add(t, b);
-    }
-  }
+  // Mode réaliste : deux fois plus d'arbres (ils sont dessinés en instances, donc peu coûteux).
+  const placements = decorPlacements(d, opts.props ? 1 : d.id === 'foret' ? 3 : 2);
+  if (opts.props) buildLowPolyProps(scene, placements, track);
 
   if (d.night) {
+    const rnd = mulberry32(seedOf(d.id) ^ 0x5eed);
     const starGeo = track(new THREE.BufferGeometry());
     const pts: number[] = [];
     for (let i = 0; i < 600; i++) {
@@ -118,6 +167,10 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec): WorldInfo {
     centerZ: 0,
     ceiling: CEILING,
     colliders: null,
+    placements,
+    ground: [ground],
+    water,
+    noGrass: d.water ? (x, z) => heightAt(x, z, d) < 0.25 : undefined,
     dispose: () => {
       for (const x of disposables) x.dispose();
       scene.clear();

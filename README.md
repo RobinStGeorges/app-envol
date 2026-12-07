@@ -27,6 +27,20 @@ Tout est à l'échelle réelle, en mètres. Chaque oiseau a son **envergure rée
 
 Après une modification de la maquette, relancer l'export : voir l'en-tête de `scripts/export-maison.py`.
 
+## Graphismes réalistes (PC)
+
+Case « Graphismes réalistes » sur l'accueil, affichée seulement sur PC (cochée par défaut ; jamais activée sur téléphone). Le mode est dans `src/game/realiste.ts`, chargé à la demande (≈ 3 Mo compressés, surtout les textures d'écorce et de feuilles d'ez-tree), et n'est jamais pré-téléchargé par les téléphones.
+
+- Ciel physique (`Sky`), soleil avec ombres portées qui suivent l'oiseau (plus nettes autour d'un petit oiseau), éclairage d'environnement calculé depuis le ciel, brume, nuages procéduraux.
+- Tous les matériaux en PBR ; sol texturé qui mêle herbe, terre, roche (pentes), sable (bord de mer) et neige (sommets).
+- Vrais arbres générés avec [ez-tree](https://github.com/dgreenheck/ez-tree) (MIT), dessinés en instances, avec du vent dans les feuilles ; 2 à 3 fois plus d'arbres qu'en standard.
+- Herbe animée (≈ 80 000 brins) autour de la caméra, qui s'efface en douceur au loin.
+- Eau PBR (reflet du ciel selon l'angle, vaguelettes animées).
+- Post-traitement : antialiasing MSAA, occlusion ambiante (GTAO, désactivée dans la maison), halo léger, étalonnage ACES.
+- Si le PC n'arrive pas à suivre (< 24 images/s pendant 6 s), un bandeau propose de repasser en standard.
+
+Textures : `herbe.jpg`, `terre.jpg`, `terre-normale.jpg` viennent de l'application de démonstration d'ez-tree (MIT) ; `eau-normale.jpg` vient des exemples de three.js (MIT).
+
 ## Commandes
 
 | | Manette Xbox | Clavier | Téléphone |
@@ -55,6 +69,7 @@ src/
   game/terrain.ts      Relief des décors (pur, testé) : sert au rendu ET à la collision
   game/colliders.ts    Collisions sphère / boîtes orientées avec grille spatiale (pur, testé)
   game/maison.ts       Carte « La maison » : charge le .glb et les collisions, quartier autour
+  game/realiste.ts     Mode « Graphismes réalistes » (PC)
   game/world.ts        Construction Three.js d'un décor
   game/bird.ts         Oiseau low-poly construit en code (remplaçable par un .glb)
   game/engine.ts       Boucle de rendu, caméra qui suit l'oiseau

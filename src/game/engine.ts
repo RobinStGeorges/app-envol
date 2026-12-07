@@ -13,6 +13,10 @@ export interface EngineOptions {
   decor: DecorSpec;
   /** Appelée à chaque image pour lire les contrôles (manette, tactile, clavier, inclinaison). */
   readControls: () => Controls;
+  /** Graphismes réalistes (PC) : ciel, ombres, PBR, vrais arbres, herbe, post-traitement. */
+  realistic?: boolean;
+  /** Images par seconde mesurées (toutes les 2 s environ). */
+  onFps?: (fps: number) => void;
   /** Facultatif : reçoit l'état à chaque image (HUD, sons, vibrations…). */
   onFrame?: (s: FlightState, aboveGround: number) => void;
 }
@@ -34,7 +38,7 @@ export function cameraFor(wingspan: number) {
     back: 0.12 + w * 2.3,
     up: 0.04 + w * 0.6,
     fov: 80 - t * 22, // 80° pour une mésange → 58° pour un gypaète
-    near: Math.min(0.1, w * 0.05),
+    near: Math.min(0.1, Math.max(0.02, w * 0.1)), // pas trop petit : précision de profondeur (ombres, occlusion)
     radius: Math.max(0.04, w * 0.22),
     spawnAbove: 2.5 + w * 5,
   };
@@ -42,13 +46,15 @@ export function cameraFor(wingspan: number) {
 
 export async function startEngine(o: EngineOptions): Promise<Engine> {
   const scene = new THREE.Scene();
+  const realistic = !!o.realistic;
+  const props = { props: !realistic };
   let world: WorldInfo;
   if (o.decor.model === 'maison') {
     // Chargé à la demande : le modèle de la maison (~700 Ko) n'est téléchargé que pour cette carte.
     const { buildMaison } = await import('./maison');
-    world = await buildMaison(scene, o.decor, import.meta.env.BASE_URL);
+    world = await buildMaison(scene, o.decor, import.meta.env.BASE_URL, props);
   } else {
-    world = buildWorld(scene, o.decor);
+    world = buildWorld(scene, o.decor, props);
   }
 
   const renderer = new THREE.WebGLRenderer({ canvas: o.canvas, antialias: true, powerPreference: 'high-performance' });
@@ -59,6 +65,22 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const bird = buildBird(o.bird);
   bird.root.rotation.order = 'YXZ';
   scene.add(bird.root);
+
+  // Mode réaliste : module chargé à la demande (il embarque ez-tree et ses textures, ~4 Mo).
+  let fx: import('./realiste').RealisticFx | null = null;
+  if (realistic) {
+    const { setupRealistic } = await import('./realiste');
+    fx = await setupRealistic({
+      renderer,
+      scene,
+      camera,
+      decor: o.decor,
+      world,
+      bird: bird.root,
+      wingspan: o.bird.wingspan,
+      base: import.meta.env.BASE_URL,
+    });
+  }
 
   const groundAt = world.groundAt;
   const colliders = world.colliders;
@@ -128,6 +150,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     const w = o.canvas.clientWidth || window.innerWidth;
     const h = o.canvas.clientHeight || window.innerHeight;
     renderer.setSize(w, h, false);
+    fx?.resize(w, h);
     camera.aspect = w / Math.max(1, h);
     camera.updateProjectionMatrix();
   };
@@ -149,15 +172,28 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       bird.root.rotation.set(state.pitch, state.yaw, state.roll);
       bird.setFlap(state.flapPhase, !c.flap);
       placeCamera(dt);
+      fx?.update(dt, state);
       o.onFrame?.(state, state.y - groundAt(state.x, state.z));
     }
-    renderer.render(scene, camera);
+    if (fx) fx.render(dt);
+    else renderer.render(scene, camera);
+    // Mesure des images par seconde.
+    frames++;
+    fpsTime += dt;
+    if (fpsTime >= 2) {
+      o.onFps?.(frames / fpsTime);
+      frames = 0;
+      fpsTime = 0;
+    }
   };
+  let frames = 0;
+  let fpsTime = 0;
   raf = requestAnimationFrame(frame);
   if (import.meta.env.DEV) {
     // Aide au débogage (dev uniquement) : lire l'état, ou téléporter l'oiseau.
     const w = window as unknown as { __envol?: (patch?: Partial<FlightState>) => FlightState };
     (window as unknown as { __envolCam?: unknown }).__envolCam = () => ({ cam: camera.position.toArray(), fov: camera.fov, back: cam.back });
+    (window as unknown as { __envolScene?: unknown }).__envolScene = scene;
     w.__envol = (patch) => {
       if (patch) {
         state = { ...state, ...patch };
@@ -187,6 +223,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       cancelAnimationFrame(raf);
       ro.disconnect();
       document.removeEventListener('visibilitychange', onVis);
+      fx?.dispose();
       bird.dispose();
       world.dispose();
       renderer.dispose();

@@ -7,6 +7,8 @@
   import { createInputHub } from './inputHub';
   import { watchPadButtons } from './padMenu';
   import TouchControls from './TouchControls.svelte';
+  import { useRealistic } from './settings';
+  import { isPhone } from './device';
   import { startEngine, type Engine } from '../game/engine';
 
   let {
@@ -15,13 +17,21 @@
     settings,
     onexit,
     oncalibrate,
+    onstandard,
   }: {
     bird: BirdSpec;
     decor: DecorSpec;
     settings: Settings;
     onexit: () => void;
     oncalibrate?: (neutral: { beta: number; gamma: number }) => void;
+    /** Repasser en graphismes standard (proposé si le PC n'arrive pas à suivre). */
+    onstandard?: () => void;
   } = $props();
+
+  // svelte-ignore state_referenced_locally
+  const realistic = useRealistic(settings, isPhone());
+  let slow = $state(false);
+  let slowCount = 0;
 
   let canvas: HTMLCanvasElement;
   let engine: Engine | null = null;
@@ -64,7 +74,13 @@
       bird,
       decor,
       readControls,
+      realistic,
       onFrame: (_s, above) => (altitude = above),
+      onFps: (fps) => {
+        // Trois mesures de suite sous 24 images/s en mode réaliste : on propose le mode standard.
+        slowCount = realistic && fps < 24 ? slowCount + 1 : 0;
+        if (slowCount >= 3) slow = true;
+      },
     })
       .then((e) => {
         if (!alive) return e.dispose();
@@ -139,11 +155,19 @@
     </div>
 
     {#if loading}
-      <div class="overlay"><p class="loading">{decor.model ? 'Chargement de la maison…' : 'Préparation du vol…'}</p></div>
+      <div class="overlay"><p class="loading">{decor.model ? 'Chargement de la maison…' : realistic ? 'Préparation du décor réaliste…' : 'Préparation du vol…'}</p></div>
     {/if}
 
     {#if coarse}
       <TouchControls invertY={settings.invertY} onstick={(c) => hub.setTouch(c)} onflap={(on) => hub.setTouchFlap(on)} />
+    {/if}
+
+    {#if slow && !paused}
+      <div class="slow">
+        <span>Ça rame un peu ?</span>
+        <button class="fc-btn" onclick={() => onstandard?.()}>Graphismes standard</button>
+        <button class="fc-btn" aria-label="Fermer" onclick={() => ((slow = false), (slowCount = -1000))}>✕</button>
+      </div>
     {/if}
 
     {#if portrait && !paused}
@@ -231,6 +255,21 @@
   }
   .menu {
     width: min(360px, 100%);
+  }
+  .slow {
+    position: absolute;
+    top: max(0.6rem, env(safe-area-inset-top));
+    right: max(0.6rem, env(safe-area-inset-right));
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.35rem 0.5rem 0.35rem 0.9rem;
+    color: #fff;
+    background: rgba(0, 0, 0, 0.45);
+    border-radius: 14px;
+  }
+  .slow .fc-btn {
+    min-height: 44px;
   }
   .loading {
     color: #fff;

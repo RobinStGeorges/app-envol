@@ -7,7 +7,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import type { DecorSpec } from '../lib/catalog';
 import { buildColliders, type RawBox } from './colliders';
 import { maisonGround, mulberry32, seedOf } from './terrain';
-import type { WorldInfo } from './world';
+import { buildLowPolyProps, type BuildOptions, type Placement, type WorldInfo } from './world';
 
 const CENTER = { x: 5, z: -7 };
 const RADIUS = 60;
@@ -17,7 +17,7 @@ const inHouse = (x: number, z: number) => x > -0.3 && x < 7.5 && z > -0.3 && z <
 /** Terrain de la maquette (jardin clôturé) : les arbres du quartier restent dehors. */
 const inPlot = (x: number, z: number) => x > -3 && x < 13 && z > -31 && z < 23;
 
-export async function buildMaison(scene: THREE.Scene, d: DecorSpec, base: string): Promise<WorldInfo> {
+export async function buildMaison(scene: THREE.Scene, d: DecorSpec, base: string, opts: BuildOptions = { props: true }): Promise<WorldInfo> {
   const disposables: { dispose(): void }[] = [];
   const track = <T extends { dispose(): void }>(x: T) => (disposables.push(x), x);
 
@@ -51,6 +51,7 @@ export async function buildMaison(scene: THREE.Scene, d: DecorSpec, base: string
   scene.add(house);
 
   // Quartier autour du terrain : sol au même profil que le jardin, percé sous la maison.
+  const ground: THREE.Mesh[] = [];
   const grass = track(new THREE.MeshLambertMaterial({ color: d.ground, flatShading: true }));
   const strip = (x0: number, x1: number, z0: number, z1: number) => {
     const sx = Math.max(1, Math.round((x1 - x0) / 2));
@@ -61,7 +62,9 @@ export async function buildMaison(scene: THREE.Scene, d: DecorSpec, base: string
     const pos = g.attributes.position;
     for (let i = 0; i < pos.count; i++) pos.setY(i, maisonGround(pos.getX(i), pos.getZ(i) ) - 0.03);
     g.computeVertexNormals();
-    scene.add(new THREE.Mesh(g, grass));
+    const m = new THREE.Mesh(g, grass);
+    scene.add(m);
+    ground.push(m);
   };
   const X0 = CENTER.x - RADIUS * 1.6, X1 = CENTER.x + RADIUS * 1.6;
   const Z0 = CENTER.z - RADIUS * 1.6, Z1 = CENTER.z + RADIUS * 1.6;
@@ -79,25 +82,17 @@ export async function buildMaison(scene: THREE.Scene, d: DecorSpec, base: string
 
   // Arbres des voisins, hors du terrain.
   const rnd = mulberry32(seedOf('maison'));
-  const trunkMat = track(new THREE.MeshLambertMaterial({ color: '#6b4a2e', flatShading: true }));
-  const leafMats = d.props.map((c) => track(new THREE.MeshLambertMaterial({ color: c, flatShading: true })));
-  const ball = track(new THREE.IcosahedronGeometry(1, 0));
-  const trunk = track(new THREE.CylinderGeometry(0.2, 0.3, 1, 5));
-  for (let n = 0, tries = 0; n < d.density && tries < 2000; tries++) {
+  const placements: Placement[] = [];
+  for (let tries = 0; placements.length < d.density && tries < 2000; tries++) {
     const x = X0 + rnd() * (X1 - X0);
     const z = Z0 + rnd() * (Z1 - Z0);
+    const s = 1 + rnd() * 0.8;
+    const color = d.props[Math.floor(rnd() * d.props.length)];
+    const rot = rnd() * Math.PI * 2;
     if (inPlot(x, z) || (z > 14 && z < 22)) continue;
-    n++;
-    const y = maisonGround(x, z);
-    const s = 1 + rnd() * 1.6;
-    const t = new THREE.Mesh(trunk, trunkMat);
-    t.scale.set(s, s * 2.5, s);
-    t.position.set(x, y + s * 1.25, z);
-    const b = new THREE.Mesh(ball, leafMats[Math.floor(rnd() * leafMats.length)]);
-    b.scale.setScalar(s * 2);
-    b.position.set(x, y + s * 3.4, z);
-    scene.add(t, b);
+    placements.push({ kind: rnd() < 0.3 ? 'conifer' : 'leafy', x, y: maisonGround(x, z), z, s, rot, color });
   }
+  if (opts.props) buildLowPolyProps(scene, placements, track);
 
   return {
     groundAt: (x, z) => (inHouse(x, z) ? -2.2 : maisonGround(x, z)),
@@ -108,6 +103,11 @@ export async function buildMaison(scene: THREE.Scene, d: DecorSpec, base: string
     centerZ: CENTER.z,
     ceiling: 30,
     colliders: buildColliders(raw),
+    placements,
+    ground,
+    water: null,
+    // Pas d'herbe sous la maison, sur la rue, ni dans le terrain (la maquette a ses propres pelouses et allées).
+    noGrass: (x, z) => inPlot(x, z) || (z > 14.5 && z < 21.5),
     dispose: () => {
       for (const x of disposables) x.dispose();
       scene.clear();

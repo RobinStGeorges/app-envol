@@ -27,7 +27,7 @@
 </script>
 
 {#if route === 'vol'}
-  {#key `${settings.bird}/${settings.decor}`}
+  {#key `${settings.bird}/${settings.decor}/${settings.graphics}`}
     {#await loadFly()}
       <p class="center fc-muted loading">Préparation du vol…</p>
     {:then { default: Fly }}
@@ -37,6 +37,7 @@
       {settings}
       onexit={() => go('accueil')}
       oncalibrate={(n) => update({ ...settings, tiltNeutral: n })}
+      onstandard={() => update({ ...settings, graphics: 'standard' })}
     />
     {:catch}
       <div class="page"><p class="fc-error">Le jeu n'a pas pu se charger. Vérifie la connexion puis réessaie.</p>
