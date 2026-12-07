@@ -1,0 +1,75 @@
+# Envol 🕊️ — mini-app du Petit Perchoir
+
+Incarne un oiseau et vole librement dans plusieurs décors. Jouable sur PC (manette Xbox ou clavier) et sur téléphone (joystick tactile ou inclinaison).
+
+- URL : `https://lepetitperchoir.fr/envol/` (Worker Cloudflare **`famille-envol`**)
+- Port de dev : **5183**
+- Données : **aucune en ligne** (vol libre). L'oiseau, le décor et les réglages restent sur l'appareil (`localStorage`, clé `envol:settings`).
+
+## Démarrer
+
+```bash
+npm install
+npm run dev
+```
+
+- `http://localhost:5183/envol/` : l'app complète (connexion de dev, comme les autres apps)
+- `http://localhost:5183/envol/sandbox.html` : **bac à sable**, le jeu sans connexion ni Firebase, pour itérer vite sur le vol et les décors (pas inclus dans le build)
+
+Pour tester sur ton téléphone en Wi-Fi : `npm run dev -- --host`, puis ouvre l'adresse affichée (`http://192.168.x.x:5183/envol/sandbox.html`).
+L'inclinaison du téléphone exige du HTTPS : en local, elle ne marchera qu'une fois déployée (ou via un tunnel HTTPS).
+
+## Oiseaux, échelle et cartes
+
+Tout est à l'échelle réelle, en mètres. Chaque oiseau a son **envergure réelle** (`wingspan` dans `catalog.ts`) : mésange 19 cm, rouge-gorge 21 cm, hirondelle 30 cm, pie 55 cm, hulotte 95 cm, buse 1,20 m, **gypaète barbu 2,70 m**. L'envergure fixe la taille du modèle, la distance de la caméra, le champ de vision (80° pour une mésange, 58° pour un gypaète), la vitesse, le rayon de collision et l'altitude de départ (`cameraFor` dans `engine.ts`). Avec une mésange, on passe par une porte ; pas avec un gypaète.
+
+**Carte « La maison »** : c'est la maquette 3D de la maison (artifact « Maison de Robin – maquette 3D »), exportée dans `public/cartes/maison.glb` (675 Ko, compressé meshopt + WebP) avec `public/cartes/maison-collisions.json` (≈ 2 300 boîtes : murs, meubles, escaliers, toit). Les vitres sont traversables (fenêtres « ouvertes ») et les portes sont ouvertes. Départ au fond du jardin, face à la maison. Le fichier n'est téléchargé que si on choisit cette carte, puis gardé sur le téléphone.
+
+Après une modification de la maquette, relancer l'export : voir l'en-tête de `scripts/export-maison.py`.
+
+## Commandes
+
+| | Manette Xbox | Clavier | Téléphone |
+|---|---|---|---|
+| Diriger | Stick gauche (ou croix) | Flèches / ZQSD | Pouce gauche (joystick qui apparaît sous le doigt) ou inclinaison |
+| Battre des ailes | A ou gâchette droite | Espace | Bouton 🪽 |
+| Pause | Menu / Affichage | Échap ou P | Bouton ⏸ |
+| Menu d'accueil | Croix ←/→ oiseau, ↑/↓ décor, A décoller | souris | doigt |
+
+La manette Xbox est lue avec la Gamepad API du navigateur (Chrome, Edge, Firefox), en USB ou Bluetooth. Il faut appuyer sur un bouton une première fois pour que le navigateur la détecte.
+
+## Organisation du code
+
+```
+src/
+  lib/controls.ts      Toutes les sources de contrôle → { turn, climb, flap } (fonctions pures, testées)
+  lib/inputHub.ts      Branche les vrais périphériques (clavier, manette, capteurs) sur controls.ts
+  lib/padMenu.ts       Navigation des menus à la manette (un appui = une action)
+  lib/catalog.ts       Oiseaux et décors sélectionnables (couleurs, vitesse, agilité…)
+  lib/settings.ts      Réglages locaux, lecture tolérante
+  lib/Home.svelte      Accueil : choix oiseau/décor, réglages
+  lib/Fly.svelte       Écran de vol : canvas 3D, HUD, pause, plein écran
+  lib/TouchControls.svelte  Joystick + bouton ailes
+  lib/Game.svelte      Accueil + vol, sans session (réutilisé par le bac à sable)
+  game/flight.ts       Physique de vol arcade (fonctions pures, testées)
+  game/terrain.ts      Relief des décors (pur, testé) : sert au rendu ET à la collision
+  game/colliders.ts    Collisions sphère / boîtes orientées avec grille spatiale (pur, testé)
+  game/maison.ts       Carte « La maison » : charge le .glb et les collisions, quartier autour
+  game/world.ts        Construction Three.js d'un décor
+  game/bird.ts         Oiseau low-poly construit en code (remplaçable par un .glb)
+  game/engine.ts       Boucle de rendu, caméra qui suit l'oiseau
+```
+
+**Ajouter un oiseau ou un décor** : une entrée dans `catalog.ts` suffit (le relief spécial éventuel va dans `terrain.ts`).
+
+La 3D (Three.js, ~140 Ko compressés) n'est chargée qu'au décollage, pour que l'accueil s'ouvre vite.
+
+## Vérifier
+
+```bash
+npm run build && npx svelte-check && npx vitest run
+```
+
+## Déploiement
+
+Comme les autres apps : dépôt GitHub `app-envol`, Cloudflare Workers Builds (build `npm run build`, deploy `npx wrangler deploy`), Worker nommé `famille-envol`. Puis ajouter la tuile « Envol 🕊️ » (couleur `#2f74c0`) au portail.

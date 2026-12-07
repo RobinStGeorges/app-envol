@@ -1,0 +1,195 @@
+// Boucle de jeu : rendu Three.js + simulation de vol + caméra qui suit l'oiseau.
+// Tout est à l'échelle réelle (mètres) : une mésange de 19 cm d'envergure voit le monde « en grand ».
+import * as THREE from 'three';
+import type { BirdSpec, DecorSpec } from '../lib/catalog';
+import type { Controls } from '../lib/controls';
+import { buildBird } from './bird';
+import { initialState, step, type FlightState } from './flight';
+import { buildWorld, type WorldInfo } from './world';
+
+export interface EngineOptions {
+  canvas: HTMLCanvasElement;
+  bird: BirdSpec;
+  decor: DecorSpec;
+  /** Appelée à chaque image pour lire les contrôles (manette, tactile, clavier, inclinaison). */
+  readControls: () => Controls;
+  /** Facultatif : reçoit l'état à chaque image (HUD, sons, vibrations…). */
+  onFrame?: (s: FlightState, aboveGround: number) => void;
+}
+
+export interface Engine {
+  pause(): void;
+  resume(): void;
+  readonly paused: boolean;
+  dispose(): void;
+}
+
+/** Réglages de caméra et de collision qui dépendent de la taille de l'oiseau (fonction pure, testée). */
+export function cameraFor(wingspan: number) {
+  const w = Math.max(0.05, wingspan);
+  // Petit oiseau : caméra tout près et grand angle (sensation de vitesse, monde immense).
+  // Grand planeur : caméra plus loin et angle plus serré (vue ample, majestueuse).
+  const t = Math.min(1, Math.max(0, (Math.log(w) - Math.log(0.2)) / (Math.log(2.7) - Math.log(0.2))));
+  return {
+    back: 0.12 + w * 2.3,
+    up: 0.04 + w * 0.6,
+    fov: 80 - t * 22, // 80° pour une mésange → 58° pour un gypaète
+    near: Math.min(0.1, w * 0.05),
+    radius: Math.max(0.04, w * 0.22),
+    spawnAbove: 2.5 + w * 5,
+  };
+}
+
+export async function startEngine(o: EngineOptions): Promise<Engine> {
+  const scene = new THREE.Scene();
+  let world: WorldInfo;
+  if (o.decor.model === 'maison') {
+    // Chargé à la demande : le modèle de la maison (~700 Ko) n'est téléchargé que pour cette carte.
+    const { buildMaison } = await import('./maison');
+    world = await buildMaison(scene, o.decor, import.meta.env.BASE_URL);
+  } else {
+    world = buildWorld(scene, o.decor);
+  }
+
+  const renderer = new THREE.WebGLRenderer({ canvas: o.canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+  const cam = cameraFor(o.bird.wingspan);
+  const camera = new THREE.PerspectiveCamera(cam.fov, 1, cam.near, 2000);
+  const bird = buildBird(o.bird);
+  bird.root.rotation.order = 'YXZ';
+  scene.add(bird.root);
+
+  const groundAt = world.groundAt;
+  const colliders = world.colliders;
+  const params = {
+    cruise: o.bird.speed,
+    agility: o.bird.agility,
+    worldRadius: world.radius,
+    centerX: world.centerX,
+    centerZ: world.centerZ,
+    ceiling: world.ceiling,
+    radius: cam.radius,
+    collide: colliders ? colliders.resolve : undefined,
+  };
+  const sp = world.spawn;
+  let state: FlightState = {
+    ...initialState(0),
+    x: sp.x,
+    z: sp.z,
+    yaw: sp.yaw,
+    y: groundAt(sp.x, sp.z) + (sp.above || cam.spawnAbove),
+    speed: params.cruise,
+  };
+
+  // Caméra : derrière et un peu au-dessus, avec un léger retard pour la sensation de vitesse.
+  const camPos = new THREE.Vector3(); // décalage caméra par rapport à l'oiseau
+  const camLook = new THREE.Vector3(); // décalage du point visé
+  const birdPos = new THREE.Vector3();
+  const target = new THREE.Vector3();
+  const look = new THREE.Vector3();
+  const probe = { x: 0, y: 0, z: 0 };
+  const placeCamera = (dt: number, snap = false) => {
+    const fx = -Math.sin(state.yaw);
+    const fz = -Math.cos(state.yaw);
+    target.set(state.x - fx * cam.back, state.y + cam.up - Math.sin(state.pitch) * cam.back * 0.5, state.z - fz * cam.back);
+    // Pas de caméra à travers les murs : on la rapproche de l'oiseau jusqu'au premier obstacle.
+    if (colliders) {
+      const steps = 8;
+      for (let i = 1; i <= steps; i++) {
+        const k = i / steps;
+        probe.x = state.x + (target.x - state.x) * k;
+        probe.y = state.y + (target.y - state.y) * k;
+        probe.z = state.z + (target.z - state.z) * k;
+        if (colliders.blocked(probe, cam.near * 2 + 0.01)) {
+          const kk = Math.max(0, (i - 1) / steps);
+          target.set(state.x + (target.x - state.x) * kk, state.y + (target.y - state.y) * kk, state.z + (target.z - state.z) * kk);
+          snap = true;
+          break;
+        }
+      }
+    }
+    const minY = groundAt(target.x, target.z) + cam.near * 3;
+    if (target.y < minY) target.y = minY;
+    look.set(state.x + fx * cam.back, state.y + cam.up * 0.4, state.z + fz * cam.back);
+    // On lisse le décalage caméra → oiseau (pas la position absolue) : sinon le retard grandit avec la vitesse,
+    // invisible pour un gypaète mais énorme pour une mésange de 19 cm.
+    const t = snap ? 1 : 1 - Math.exp(-dt * 6);
+    camPos.lerp(target.sub(birdPos.set(state.x, state.y, state.z)), t);
+    camLook.lerp(look.sub(birdPos), t);
+    camera.position.copy(birdPos).add(camPos);
+    camera.lookAt(birdPos.add(camLook));
+    camera.fov = cam.fov + Math.min(14, Math.max(0, ((state.speed - params.cruise) / params.cruise) * 12));
+    camera.updateProjectionMatrix();
+  };
+  placeCamera(0, true);
+
+  const resize = () => {
+    const w = o.canvas.clientWidth || window.innerWidth;
+    const h = o.canvas.clientHeight || window.innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / Math.max(1, h);
+    camera.updateProjectionMatrix();
+  };
+  const ro = new ResizeObserver(resize);
+  ro.observe(o.canvas);
+  resize();
+
+  let paused = false;
+  let raf = 0;
+  let last = performance.now();
+  const frame = (now: number) => {
+    raf = requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+    if (!paused) {
+      const c = o.readControls();
+      state = step(state, c, dt, params, groundAt);
+      bird.root.position.set(state.x, state.y, state.z);
+      bird.root.rotation.set(state.pitch, state.yaw, state.roll);
+      bird.setFlap(state.flapPhase, !c.flap);
+      placeCamera(dt);
+      o.onFrame?.(state, state.y - groundAt(state.x, state.z));
+    }
+    renderer.render(scene, camera);
+  };
+  raf = requestAnimationFrame(frame);
+  if (import.meta.env.DEV) {
+    // Aide au débogage (dev uniquement) : lire l'état, ou téléporter l'oiseau.
+    const w = window as unknown as { __envol?: (patch?: Partial<FlightState>) => FlightState };
+    (window as unknown as { __envolCam?: unknown }).__envolCam = () => ({ cam: camera.position.toArray(), fov: camera.fov, back: cam.back });
+    w.__envol = (patch) => {
+      if (patch) {
+        state = { ...state, ...patch };
+        placeCamera(0, true);
+      }
+      return state;
+    };
+  }
+
+  // Met le jeu en pause quand l'onglet est caché (économise la batterie du téléphone).
+  const onVis = () => {
+    if (document.hidden) paused = true;
+    last = performance.now();
+  };
+  document.addEventListener('visibilitychange', onVis);
+
+  return {
+    pause: () => (paused = true),
+    resume: () => {
+      paused = false;
+      last = performance.now();
+    },
+    get paused() {
+      return paused;
+    },
+    dispose() {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      document.removeEventListener('visibilitychange', onVis);
+      bird.dispose();
+      world.dispose();
+      renderer.dispose();
+    },
+  };
+}

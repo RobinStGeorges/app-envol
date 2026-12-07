@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { boundaryTurn, initialState, step, type FlightParams, type FlightState } from '../src/game/flight';
+import { NEUTRAL, type Controls } from '../src/lib/controls';
+
+const P: FlightParams = { cruise: 12, agility: 2, worldRadius: 300, ceiling: 140 };
+const run = (s: FlightState, c: Controls, seconds: number, ground = () => 0) => {
+  for (let t = 0; t < seconds; t += 1 / 60) s = step(s, c, 1 / 60, P, ground);
+  return s;
+};
+const start = () => ({ ...initialState(0), y: 40, speed: 12 });
+
+describe('vol', () => {
+  it('avance tout droit vers -z sans commande', () => {
+    const s = run(start(), NEUTRAL, 2);
+    expect(s.z).toBeLessThan(-15);
+    expect(Math.abs(s.x)).toBeLessThan(0.01);
+  });
+  it('virer à droite fait tourner dans le sens horaire (x augmente)', () => {
+    const s = run(start(), { turn: 1, climb: 0, flap: false }, 1);
+    expect(s.yaw).toBeLessThan(0);
+    expect(s.x).toBeGreaterThan(0);
+    expect(s.roll).toBeLessThan(0); // aile droite vers le bas
+  });
+  it('monter fait prendre de l’altitude, piquer accélère', () => {
+    const up = run(start(), { turn: 0, climb: 1, flap: false }, 2);
+    expect(up.y).toBeGreaterThan(45);
+    const dive = run(start(), { turn: 0, climb: -1, flap: false }, 1.5);
+    expect(dive.speed).toBeGreaterThan(14);
+    expect(dive.y).toBeLessThan(40);
+  });
+  it('en planant sans battre des ailes, on redescend doucement', () => {
+    expect(run(start(), NEUTRAL, 5).y).toBeLessThan(40);
+  });
+  it('battre des ailes fait remonter', () => {
+    expect(run(start(), { turn: 0, climb: 0, flap: true }, 3).y).toBeGreaterThan(40);
+  });
+  it('ne passe jamais sous le sol ni au-dessus du plafond', () => {
+    const low = run(start(), { turn: 0, climb: -1, flap: false }, 10, () => 5);
+    expect(low.y).toBeGreaterThanOrEqual(5);
+    expect(low.grounded).toBe(true);
+    const high = run(start(), { turn: 0, climb: 1, flap: true }, 60);
+    expect(high.y).toBeLessThanOrEqual(P.ceiling);
+  });
+  it('la vitesse reste bornée', () => {
+    const s = run(start(), { turn: 0, climb: -1, flap: true }, 10, () => -1000);
+    expect(s.speed).toBeLessThanOrEqual(P.cruise * 2.2);
+  });
+  it('un énorme dt (onglet en pause) ne fait pas de saut', () => {
+    const s = step(start(), NEUTRAL, 10, P);
+    expect(Math.abs(s.z)).toBeLessThan(1);
+  });
+  it('ne modifie pas l’état reçu', () => {
+    const s = start();
+    const copy = { ...s };
+    step(s, { turn: 1, climb: 1, flap: true }, 0.016, P);
+    expect(s).toEqual(copy);
+  });
+});
+
+describe('bord du monde', () => {
+  it('rien au centre', () => {
+    expect(boundaryTurn({ x: 0, z: 0, yaw: 0 }, 300)).toBe(0);
+  });
+  it('ramène vers le centre quand on s’éloigne', () => {
+    // À l'est (x = 290), en volant vers l'est (yaw = -π/2) : il faut tourner.
+    const pull = boundaryTurn({ x: 290, z: 0, yaw: -Math.PI / 2 }, 300);
+    expect(Math.abs(pull)).toBeGreaterThan(0.5);
+    let s: FlightState = { ...initialState(0), x: 290, y: 40, yaw: -Math.PI / 2, speed: 12 };
+    s = run(s, NEUTRAL, 8);
+    expect(Math.hypot(s.x, s.z)).toBeLessThan(300);
+  });
+});

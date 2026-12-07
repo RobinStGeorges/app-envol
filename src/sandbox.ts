@@ -1,0 +1,10 @@
+// Bac à sable de dev (http://localhost:5183/envol/sandbox.html) : le jeu sans connexion ni Firebase.
+// Pas inclus dans le build de production (seul index.html l'est).
+import 'famille-core/theme.css';
+import './app.css';
+import { mount } from 'svelte';
+import { initTheme } from 'famille-core';
+import Game from './lib/Game.svelte';
+
+initTheme();
+mount(Game, { target: document.getElementById('app')! });

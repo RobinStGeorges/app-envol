@@ -1,0 +1,114 @@
+/* Identité de l'app Envol : bleu ciel. Le reste vient de famille-core/theme.css. */
+:root {
+  --fc-primary: #2f74c0;
+  --fc-primary-text: #ffffff;
+  --ev-soft: #e0edfa;
+  --ev-soft-text: #1c4f86;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --fc-primary: #7db6f0;
+    --fc-primary-text: #0b2240;
+    --ev-soft: #1b3150;
+    --ev-soft-text: #d3e6fb;
+  }
+}
+:root[data-theme='dark'] {
+  --fc-primary: #7db6f0;
+  --fc-primary-text: #0b2240;
+  --ev-soft: #1b3150;
+  --ev-soft-text: #d3e6fb;
+}
+
+.page {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 0.75rem 1rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 48px;
+}
+.link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 48px;
+  padding: 0 0.6rem;
+  margin-left: -0.6rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--fc-text);
+  background: none;
+  border: none;
+  border-radius: 12px;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chip {
+  font-size: 0.9rem;
+  color: var(--fc-muted);
+  background: var(--fc-surface);
+  border: 1px solid var(--fc-border);
+  border-radius: 999px;
+  padding: 0.3rem 0.8rem;
+}
+h1,
+h2 {
+  margin: 0;
+  line-height: 1.2;
+}
+.title {
+  text-align: center;
+  padding: 0.2rem 0;
+}
+.title h1 {
+  font-size: 2rem;
+}
+.title p {
+  margin: 0.2rem 0 0;
+}
+.label {
+  font-size: 0.95rem;
+  color: var(--fc-muted);
+  margin: 0 0 0.4rem;
+}
+section {
+  margin: 0;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.center {
+  text-align: center;
+}
+.banner {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.95rem;
+  background: var(--fc-surface);
+  border-bottom: 1px solid var(--fc-border);
+}
+.banner .fc-btn {
+  min-height: 44px;
+  padding: 0.4rem 0.9rem;
+}
+.banner.offline {
+  justify-content: center;
+  color: var(--fc-muted);
+}
