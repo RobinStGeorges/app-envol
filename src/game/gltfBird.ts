@@ -62,6 +62,30 @@ function irise(src: THREE.MeshStandardMaterial): THREE.MeshPhysicalMaterial {
   return m;
 }
 
+/**
+ * Boîte englobante réelle d'un modèle à squelette, os appliqués, comme au rendu.
+ * Box3.setFromObject (même « précis ») se trompe ici : les positions compressées (meshopt) sont ramenées
+ * entre -1 et 1 et leur échelle est rangée dans le squelette ; on obtenait des oiseaux 5 à 7 fois trop grands.
+ */
+export function skinnedBounds(model: THREE.Object3D): THREE.Box3 {
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  model.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (!m.isMesh) return;
+    const pos = m.geometry.getAttribute('position');
+    if (!pos) return;
+    if (m.isSkinnedMesh) m.skeleton.update();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      if (m.isSkinnedMesh) m.applyBoneTransform(i, v);
+      box.expandByPoint(v.applyMatrix4(m.matrixWorld));
+    }
+  });
+  return box;
+}
+
 export async function loadGltfBird(b: BirdSpec, url: string): Promise<BirdModel> {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
@@ -120,7 +144,7 @@ export async function loadGltfBird(b: BirdSpec, url: string): Promise<BirdModel>
   const tete = os('tete');
 
   // Mise à l'échelle : l'envergure du modèle (ailes déployées au repos) devient l'envergure réelle.
-  const box = new THREE.Box3().setFromObject(model);
+  const box = skinnedBounds(model);
   const span = Math.max(1e-3, box.max.x - box.min.x);
   const root = new THREE.Group();
   root.add(model);

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { birdById } from './lib/catalog';
 import { buildBird, type BirdModel } from './game/bird';
+import { skinnedBounds } from './game/gltfBird';
 
 const params = new URLSearchParams(location.search);
 const spec = birdById(params.get('oiseau') ?? 'mesange');
@@ -47,7 +48,7 @@ async function main() {
   scene.add(bird.root);
   bird.root.updateMatrixWorld(true);
   // Cadrage : la boîte englobante remplit l'image.
-  const box = new THREE.Box3().setFromObject(bird.root, true); // précis : tient compte du squelette
+  const box = skinnedBounds(bird.root);
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
   const w = canvas.clientWidth;
@@ -66,6 +67,7 @@ async function main() {
   // Deuxième image : textures décodées entre-temps.
   await new Promise((res) => setTimeout(res, 300));
   renderer.render(scene, camera);
+  Object.assign(window, { __bird: bird.root, __THREE: THREE }); // inspection (taille réelle)
   (window as unknown as { __ready: boolean }).__ready = true;
 }
 main().catch((e) => {

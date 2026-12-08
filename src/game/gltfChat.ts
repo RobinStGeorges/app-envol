@@ -9,6 +9,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { BirdSpec } from '../lib/catalog';
 import type { BirdModel } from './bird';
+import { skinnedBounds } from './gltfBird';
 
 /** Repère du modèle (glTF) : avant = -Z, haut = +Y, droite = +X. */
 const AXE_X = new THREE.Vector3(1, 0, 0); // bascule avant/arrière (pattes, queue, colonne)
@@ -190,7 +191,7 @@ export async function loadGltfChat(
   const queue = [os('queue.1'), os('queue.2'), os('queue.3'), os('queue.4')];
 
   // Les pattes touchent le sol : le bas du modèle est placé à `radius` sous le centre de collision.
-  const box = new THREE.Box3().setFromObject(model, true);
+  const box = skinnedBounds(model);
   const baseY = -box.min.y - opts.radius;
   model.position.y = baseY;
   const root = new THREE.Group();
