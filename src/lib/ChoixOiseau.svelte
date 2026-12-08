@@ -1,0 +1,230 @@
+<script lang="ts">
+  // Accueil, étape 2 : choix de l'oiseau (grille avec image du modèle), graphismes, décollage.
+  import { onMount } from 'svelte';
+  import { BIRDS, decorById } from './catalog';
+  import type { Settings } from './settings';
+  import { XBOX } from './controls';
+  import { watchPadButtons } from './padMenu';
+  import { useRealistic } from './settings';
+  import { isPhone } from './device';
+  import { apercu, gridMove, gridMoveKey } from './gridNav';
+
+  let {
+    settings,
+    onchange,
+    onback,
+    onfly,
+  }: { settings: Settings; onchange: (s: Settings) => void; onback: () => void; onfly: () => void } = $props();
+
+  let padConnected = $state(false);
+  let broken = $state<Record<string, boolean>>({});
+  const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+  const phone = isPhone();
+  const realistic = $derived(useRealistic(settings, phone));
+  const decor = $derived(decorById(settings.decor));
+  // svelte-ignore state_referenced_locally
+  let cursor = $state(Math.max(0, BIRDS.findIndex((b) => b.id === settings.bird)));
+  const cards: HTMLButtonElement[] = [];
+
+  const set = (patch: Partial<Settings>) => onchange({ ...settings, ...patch });
+  const envergure = (m: number) => (m < 1 ? `${Math.round(m * 100)} cm` : `${m.toFixed(2).replace('.', ',')} m`);
+
+  function moveTo(i: number) {
+    cursor = i;
+    cards[i]?.focus();
+  }
+
+  async function choose(i: number) {
+    set({ bird: BIRDS[i].id });
+    // Plein écran + paysage sur téléphone (Android ; ignoré ailleurs). Doit partir d'un geste.
+    if (coarse) {
+      try {
+        await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
+        await (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape');
+      } catch {
+        // Pas grave : le jeu fonctionne aussi en portrait.
+      }
+    }
+    onfly();
+  }
+
+  onMount(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') return onback();
+      const i = gridMoveKey(cursor, e.code, BIRDS.length);
+      if (i !== cursor && (e.target as HTMLElement)?.closest?.('.grid')) {
+        e.preventDefault();
+        moveTo(i);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    const stop = watchPadButtons(
+      (b) => {
+        if (b === XBOX.A || b === XBOX.MENU) choose(cursor);
+        else if (b === XBOX.B) onback();
+        else moveTo(gridMove(cursor, b, BIRDS.length));
+      },
+      (c) => (padConnected = c),
+    );
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      stop();
+    };
+  });
+</script>
+
+<div class="page">
+  <div class="topbar">
+    <button class="link-btn" onclick={onback}>← Cartes</button>
+    <span class="chip">{decor.emoji} {decor.name}</span>
+  </div>
+
+  <div class="title">
+    <h1>Choisis ton oiseau</h1>
+    <p class="fc-muted">Touche un oiseau pour décoller</p>
+  </div>
+
+  {#if !phone}
+    <label class="toggle fc-card realistic">
+      <input type="checkbox" checked={realistic} onchange={() => set({ graphics: realistic ? 'standard' : 'realiste' })} />
+      <span>
+        <strong>Graphismes réalistes</strong>
+        <span class="fc-muted small">Ciel, ombres, vrais arbres, herbe, eau. Pour PC avec carte graphique (premier chargement ~5 Mo).</span>
+      </span>
+    </label>
+  {/if}
+
+  <div class="grid">
+    {#each BIRDS as b, i (b.id)}
+      <button
+        bind:this={cards[i]}
+        class="card"
+        class:cursor={padConnected && cursor === i}
+        aria-current={settings.bird === b.id}
+        aria-label="{b.name}, envergure {envergure(b.wingspan)}. Décoller"
+        onclick={() => choose(i)}
+        onfocus={() => (cursor = i)}
+      >
+        <span class="preview">
+          {#if !broken[b.id]}
+            <img src={apercu('oiseau', b.id)} alt="" loading="lazy" onerror={() => (broken = { ...broken, [b.id]: true })} />
+          {:else}
+            <span class="swatch"><i style:background={b.colors.back}></i><i style:background={b.colors.belly}></i><i style:background={b.colors.wings}></i></span>
+          {/if}
+        </span>
+        <span class="name">{b.name}</span>
+        <span class="meta fc-muted">{envergure(b.wingspan)}{b.canHover ? ' · vol sur place' : ''}</span>
+      </button>
+    {/each}
+  </div>
+  {#if padConnected}<p class="fc-muted small center">Manette : croix pour choisir, A pour décoller, B pour revenir</p>{/if}
+</div>
+
+<style>
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.7rem;
+  }
+  .card {
+    display: flex;
+    flex-direction: column;
+    padding: 0 0 0.6rem;
+    font: inherit;
+    text-align: left;
+    color: var(--fc-text);
+    background: var(--fc-surface);
+    border: 1.5px solid var(--fc-border);
+    border-radius: 16px;
+    overflow: hidden;
+    cursor: pointer;
+    transition: transform 0.12s ease;
+  }
+  .card:hover,
+  .card:focus-visible,
+  .card.cursor {
+    border: 2px solid var(--fc-primary);
+    transform: translateY(-2px);
+    outline: none;
+  }
+  .card[aria-current='true'] .name::after {
+    content: ' ✓';
+    color: var(--fc-primary);
+  }
+  .preview {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    /* Fond « ciel » derrière l'oiseau détouré, clair ou sombre selon le thème. */
+    background: radial-gradient(circle at 50% 40%, #eaf4fc 0%, #bcd9ef 100%);
+  }
+  :global(:root[data-theme='dark']) .preview {
+    background: radial-gradient(circle at 50% 40%, #35506e 0%, #1b2c42 100%);
+  }
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme='light'])) .preview {
+      background: radial-gradient(circle at 50% 40%, #35506e 0%, #1b2c42 100%);
+    }
+  }
+  .preview img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .swatch {
+    display: inline-flex;
+  }
+  .swatch i {
+    width: 18px;
+    height: 36px;
+  }
+  .swatch i:first-child {
+    border-radius: 9px 0 0 9px;
+  }
+  .swatch i:last-child {
+    border-radius: 0 9px 9px 0;
+  }
+  .name {
+    padding: 0.5rem 0.7rem 0;
+    font-weight: 700;
+  }
+  .meta {
+    padding: 0.1rem 0.7rem 0;
+    font-size: 0.85rem;
+  }
+  .center {
+    text-align: center;
+  }
+  .small {
+    font-size: 0.88rem;
+    margin: 0;
+  }
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-height: 48px;
+  }
+  .toggle input {
+    width: 22px;
+    height: 22px;
+    accent-color: var(--fc-primary);
+  }
+  .realistic {
+    align-items: flex-start;
+    padding: 0.7rem 0.9rem;
+  }
+  .realistic input {
+    margin-top: 0.15rem;
+    flex-shrink: 0;
+  }
+  .realistic > span {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+</style>

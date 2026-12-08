@@ -5,11 +5,16 @@
   import { birdById, decorById } from './catalog';
   import { loadSettings, saveSettings, type Settings } from './settings';
   import Home from './Home.svelte';
+  import ChoixOiseau from './ChoixOiseau.svelte';
   // La 3D (Three.js, ~700 Ko) n'est chargée qu'au décollage : l'accueil s'ouvre vite sur téléphone.
   const loadFly = () => import('./Fly.svelte');
 
-  type Route = 'accueil' | 'vol';
-  const parseHash = (): Route => (location.hash.replace(/^#\/?/, '').split('/')[0] === 'vol' ? 'vol' : 'accueil');
+  // Lancement d'une partie : #/ (carte) → #/oiseau (oiseau) → #/vol.
+  type Route = 'accueil' | 'oiseau' | 'vol';
+  const parseHash = (): Route => {
+    const r = location.hash.replace(/^#\/?/, '').split('/')[0];
+    return r === 'vol' || r === 'oiseau' ? r : 'accueil';
+  };
   let route = $state<Route>(parseHash());
   const go = (r: Route) => (location.hash = r === 'accueil' ? '#/' : `#/${r}`);
 
@@ -35,10 +40,11 @@
       bird={birdById(settings.bird)}
       decor={decorById(settings.decor)}
       {settings}
-      onexit={() => go('accueil')}
+      onexit={() => go('oiseau')}
       oncalibrate={(n) => update({ ...settings, tiltNeutral: n })}
       onstandard={() => update({ ...settings, graphics: 'standard' })}
       onbindings={(b) => update({ ...settings, bindings: b })}
+      oncamera={(c) => update({ ...settings, camera: c })}
     />
     {:catch}
       <div class="page"><p class="fc-error">Le jeu n'a pas pu se charger. Vérifie la connexion puis réessaie.</p>
@@ -46,7 +52,11 @@
     {/await}
   {/key}
 {:else}
-  <Home {settings} onchange={update} onfly={() => go('vol')} />
+  {#if route === 'oiseau'}
+    <ChoixOiseau {settings} onchange={update} onback={() => go('accueil')} onfly={() => go('vol')} />
+  {:else}
+    <Home {settings} onchange={update} onnext={() => go('oiseau')} />
+  {/if}
 {/if}
 
 <style>

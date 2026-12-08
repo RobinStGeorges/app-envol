@@ -1,17 +1,40 @@
 <script lang="ts">
-  // Sous-menu « Association des touches » (menu pause) : clavier et manette.
-  // On clique sur un emplacement, puis on appuie sur la nouvelle touche ou le nouveau bouton.
+  // Sous-menu « Paramètres » (menu pause) : caméra (champ de vision, distance) et association des touches.
+  // Touches : on clique sur un emplacement, puis on appuie sur la nouvelle touche ou le nouveau bouton.
   import { onMount } from 'svelte';
   import { ACTION_LABELS, ACTIONS, DEFAULT_BINDINGS, SLOTS, XBOX, assign, type Action, type Bindings } from './controls';
   import { keyLabel, loadKeyboardLayout, padLabel } from './keyLabels';
   import { watchPadButtons } from './padMenu';
+  import { CAMERA_LIMITS, DEFAULTS, type CameraSettings } from './settings';
 
   let {
     bindings,
     padConnected = false,
     onchange,
     onback,
-  }: { bindings: Bindings; padConnected?: boolean; onchange: (b: Bindings) => void; onback: () => void } = $props();
+    camera,
+    baseFov,
+    oncamera,
+    keys = true,
+  }: {
+    bindings: Bindings;
+    padConnected?: boolean;
+    onchange: (b: Bindings) => void;
+    onback: () => void;
+    camera: CameraSettings;
+    /** Champ de vision par défaut de l'oiseau (pour afficher la valeur réelle). */
+    baseFov: number;
+    oncamera: (c: CameraSettings) => void;
+    /** Afficher l'association des touches (pas sur téléphone sans manette). */
+    keys?: boolean;
+  } = $props();
+
+  const fovNow = $derived(Math.round(Math.min(110, Math.max(30, baseFov + camera.fov))));
+  function stepCamera(k: keyof CameraSettings, d: number) {
+    const [lo, hi] = CAMERA_LIMITS[k];
+    const v = Math.round((camera[k] + d) * 10) / 10;
+    oncamera({ ...camera, [k]: Math.min(hi, Math.max(lo, v)) });
+  }
 
   type Capture = { kind: 'keys' | 'pad'; action: Action; slot: number };
   let capture = $state<Capture | null>(null);
@@ -58,6 +81,10 @@
     const stopPad = watchPadButtons((b) => {
       if (capture?.kind === 'pad') set('pad', b);
       else if (!capture && b === XBOX.B) onback();
+      else if (!capture && b === XBOX.LEFT) stepCamera('distance', -0.2);
+      else if (!capture && b === XBOX.RIGHT) stepCamera('distance', 0.2);
+      else if (!capture && b === XBOX.LB) stepCamera('fov', -5);
+      else if (!capture && b === XBOX.RB) stepCamera('fov', 5);
     });
 
     return () => {
@@ -73,7 +100,28 @@
 </script>
 
 <div class="fc-card stack bindings">
-  <h2>Association des touches</h2>
+  <h2>Paramètres</h2>
+
+  <section class="camera stack" aria-label="Caméra">
+    <h3>Caméra</h3>
+    <label class="range">
+      <span>Champ de vision <strong>{fovNow}°</strong></span>
+      <input type="range" min={CAMERA_LIMITS.fov[0]} max={CAMERA_LIMITS.fov[1]} step="1" value={camera.fov}
+        oninput={(e) => oncamera({ ...camera, fov: +e.currentTarget.value })} />
+    </label>
+    <label class="range">
+      <span>Distance caméra – oiseau <strong>×{camera.distance.toFixed(1).replace('.', ',')}</strong></span>
+      <input type="range" min={CAMERA_LIMITS.distance[0]} max={CAMERA_LIMITS.distance[1]} step="0.1" value={camera.distance}
+        oninput={(e) => oncamera({ ...camera, distance: +e.currentTarget.value })} />
+    </label>
+    <div class="cam-foot">
+      {#if padConnected}<span class="fc-muted small">Manette : LB / RB champ de vision · ← / → distance</span>{/if}
+      <button class="link" onclick={() => oncamera({ ...DEFAULTS.camera })}>Valeurs par défaut</button>
+    </div>
+  </section>
+
+  {#if keys}
+  <h3>Association des touches</h3>
 
   <div class="table" role="table" aria-label="Touches associées à chaque action">
     <div class="row head" role="row">
@@ -134,8 +182,10 @@
     </div>
   </div>
 
+  {/if}
+
   <div class="actions">
-    <button class="fc-btn" onclick={() => ((capture = null), onchange(DEFAULT_BINDINGS))}>Réinitialiser</button>
+    {#if keys}<button class="fc-btn" onclick={() => ((capture = null), onchange(DEFAULT_BINDINGS))}>Réinitialiser les touches</button>{/if}
     <button class="fc-btn fc-btn-primary" onclick={onback}>Retour</button>
   </div>
   {#if padConnected && !capture}
@@ -152,6 +202,44 @@
   }
   h2 {
     text-align: center;
+  }
+  h3 {
+    margin: 0.4rem 0 0;
+    font-size: 1.05rem;
+  }
+  .camera {
+    gap: 0.5rem;
+  }
+  .range {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+  .range span {
+    display: flex;
+    justify-content: space-between;
+  }
+  .range input {
+    width: 100%;
+    min-height: 40px;
+    accent-color: var(--fc-primary);
+  }
+  .cam-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .link {
+    margin-left: auto;
+    min-height: 40px;
+    font: inherit;
+    font-size: 0.92rem;
+    color: var(--fc-primary);
+    background: none;
+    border: none;
+    cursor: pointer;
   }
   .table {
     display: flex;

@@ -29,7 +29,7 @@ export default defineConfig({
             options: { cacheName: 'envol-realiste', cacheableResponse: { statuses: [0, 200] } },
           },
           {
-            urlPattern: /\/envol\/(cartes|oiseaux)\//,
+            urlPattern: /\/envol\/(cartes|oiseaux|apercus)\//,
             handler: 'StaleWhileRevalidate',
             options: { cacheName: 'envol-cartes', cacheableResponse: { statuses: [0, 200] } },
           },

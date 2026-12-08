@@ -1,0 +1,63 @@
+// Page de dev (apercu.html?oiseau=<id>) : un oiseau seul, ailes ouvertes, vu de trois quarts avant, fond transparent.
+// Sert à fabriquer les images du menu « Choisis ton oiseau » (scripts/apercus.py).
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { birdById } from './lib/catalog';
+import { buildBird, type BirdModel } from './game/bird';
+
+const params = new URLSearchParams(location.search);
+const spec = birdById(params.get('oiseau') ?? 'mesange');
+const canvas = document.getElementById('c') as HTMLCanvasElement;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(0x000000, 0);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+const sun = new THREE.DirectionalLight('#fff4e4', 2.2);
+sun.position.set(-3, 5, 4);
+scene.add(sun);
+scene.add(new THREE.HemisphereLight('#ffffff', '#7a8a6a', 0.5));
+
+async function main() {
+  let bird: BirdModel = buildBird(spec);
+  if (spec.model) {
+    const { loadGltfBird } = await import('./game/gltfBird');
+    bird.dispose();
+    bird = await loadGltfBird(spec, `${import.meta.env.BASE_URL}oiseaux/${spec.model}-pc.glb`);
+  }
+  // Plané, ailes ouvertes, légèrement incliné vers la caméra.
+  bird.animate({ mode: 'fly', flapPhase: 1.2, grounded: false }, false);
+  bird.root.rotation.order = 'YXZ';
+  bird.root.rotation.set(-0.12, Math.PI + 0.62, 0.12);
+  scene.add(bird.root);
+  bird.root.updateMatrixWorld(true);
+  // Cadrage : la boîte englobante remplit l'image.
+  const box = new THREE.Box3().setFromObject(bird.root, true); // précis : tient compte du squelette
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  renderer.setSize(w, h, false);
+  const camera = new THREE.PerspectiveCamera(28, w / h, 0.001, 100);
+  const dir = new THREE.Vector3(0.25, 0.42, 1).normalize();
+  const r = Math.max(size.x, size.y, size.z) * 0.5;
+  // Distance pour que la sphère englobante tienne en largeur comme en hauteur (avec une petite marge).
+  const half = THREE.MathUtils.degToRad(28 / 2);
+  const halfH = Math.atan(Math.tan(half) * (w / h));
+  const dist = (r / Math.sin(Math.min(half, halfH))) * 0.9;
+  camera.position.copy(center).addScaledVector(dir, dist);
+  camera.lookAt(center);
+  renderer.render(scene, camera);
+  // Deuxième image : textures décodées entre-temps.
+  await new Promise((res) => setTimeout(res, 300));
+  renderer.render(scene, camera);
+  (window as unknown as { __ready: boolean }).__ready = true;
+}
+main().catch((e) => {
+  console.error(e);
+  (window as unknown as { __ready: string }).__ready = String(e);
+});

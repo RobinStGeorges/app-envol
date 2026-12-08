@@ -19,6 +19,8 @@ export interface EngineOptions {
   detail?: 'pc' | 'mobile';
   /** Images par seconde mesurées (toutes les 2 s environ). */
   onFps?: (fps: number) => void;
+  /** Réglages de caméra du joueur (champ de vision en plus/moins, distance multipliée). */
+  camera?: { fov: number; distance: number };
   /** Facultatif : reçoit l'état à chaque image (HUD, sons, vibrations…). */
   onFrame?: (s: FlightState, aboveGround: number) => void;
 }
@@ -27,6 +29,8 @@ export interface Engine {
   pause(): void;
   resume(): void;
   readonly paused: boolean;
+  /** Change le champ de vision et la distance de la caméra (effet immédiat, même en pause). */
+  setCamera(c: { fov: number; distance: number }): void;
   dispose(): void;
 }
 
@@ -62,7 +66,14 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const renderer = new THREE.WebGLRenderer({ canvas: o.canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
-  const cam = cameraFor(o.bird.wingspan);
+  const base = cameraFor(o.bird.wingspan);
+  const cam = { ...base };
+  const applyCamera = (c: { fov: number; distance: number } = { fov: 0, distance: 1 }) => {
+    cam.back = base.back * c.distance;
+    cam.up = base.up * (0.6 + 0.4 * c.distance); // un peu plus haut quand on recule, pour voir par-dessus l'oiseau
+    cam.fov = Math.min(110, Math.max(30, base.fov + c.fov));
+  };
+  applyCamera(o.camera);
   const camera = new THREE.PerspectiveCamera(cam.fov, 1, cam.near, 2000);
   // Oiseau : modèle détaillé (Blender) s'il existe, sinon oiseau construit en code.
   let bird: BirdModel = buildBird(o.bird);
@@ -152,7 +163,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     }
     const minY = groundAt(target.x, target.z) + cam.near * 3;
     if (target.y < minY) target.y = minY;
-    look.set(state.x + fx * cam.back, state.y + cam.up * 0.4, state.z + fz * cam.back);
+    look.set(state.x + fx * base.back, state.y + cam.up * 0.4, state.z + fz * base.back);
     // On lisse le décalage caméra → oiseau (pas la position absolue) : sinon le retard grandit avec la vitesse,
     // invisible pour un gypaète mais énorme pour une mésange de 19 cm.
     const t = snap ? 1 : 1 - Math.exp(-dt * 6);
@@ -213,6 +224,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     const w = window as unknown as { __envol?: (patch?: Partial<FlightState>) => FlightState };
     (window as unknown as { __envolCam?: unknown }).__envolCam = () => ({ cam: camera.position.toArray(), fov: camera.fov, back: cam.back });
     (window as unknown as { __envolScene?: unknown }).__envolScene = scene;
+    (window as unknown as { __envolBird?: unknown }).__envolBird = bird.root;
     w.__envol = (patch) => {
       if (patch) {
         state = { ...state, ...patch };
@@ -237,6 +249,10 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     },
     get paused() {
       return paused;
+    },
+    setCamera(c) {
+      applyCamera(c);
+      placeCamera(0, true);
     },
     dispose() {
       cancelAnimationFrame(raf);

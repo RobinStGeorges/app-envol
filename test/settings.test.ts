@@ -85,3 +85,39 @@ describe('oiseaux modélisés dans Blender', () => {
     }
   });
 });
+
+import { parseCamera } from '../src/lib/settings';
+import { gridMove } from '../src/lib/gridNav';
+import { XBOX } from '../src/lib/controls';
+
+describe('caméra réglable', () => {
+  it('valeurs par défaut, bornes et valeurs invalides', () => {
+    expect(parseSettings(null).camera).toEqual({ fov: 0, distance: 1.6 });
+    expect(parseCamera({ fov: 99, distance: 0.1 })).toEqual({ fov: 30, distance: 0.6 });
+    expect(parseCamera({ fov: 'x', distance: NaN })).toEqual({ fov: 0, distance: 1.6 });
+    expect(parseCamera({ fov: -10, distance: 2.5 })).toEqual({ fov: -10, distance: 2.5 });
+  });
+});
+
+describe('menus en grille (manette)', () => {
+  it('la croix déplace le curseur dans une grille de 2 colonnes sans en sortir', () => {
+    expect(gridMove(0, XBOX.RIGHT, 6)).toBe(1);
+    expect(gridMove(1, XBOX.DOWN, 6)).toBe(3);
+    expect(gridMove(4, XBOX.DOWN, 6)).toBe(5);
+    expect(gridMove(0, XBOX.UP, 6)).toBe(0);
+    expect(gridMove(5, XBOX.RIGHT, 6)).toBe(5);
+    expect(gridMove(2, XBOX.A, 6)).toBe(2);
+  });
+});
+
+describe('images d’aperçu des menus', () => {
+  it('chaque carte et chaque oiseau a son image, légère', () => {
+    for (const [kind, list] of [['decor', DECORS], ['oiseau', BIRDS]] as const) {
+      for (const x of list) {
+        const f = `public/apercus/${kind}-${x.id}.webp`;
+        expect(existsSync(f), f).toBe(true);
+        expect(statSync(f).size).toBeLessThan(120e3);
+      }
+    }
+  });
+});

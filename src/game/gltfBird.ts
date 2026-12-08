@@ -83,6 +83,10 @@ export async function loadGltfBird(b: BirdSpec, url: string): Promise<BirdModel>
       // comme du métal (plumes grises et ternes). Les plumes ne sont pas métalliques.
       sm.metalness = 0;
       sm.metalnessMap = null;
+      // Lustre (sheen) : Blender exporte une couleur de lustre blanche pleine au lieu de son poids de 6 % ;
+      // sous un éclairage d'ambiance (mode réaliste), les plumes paraîtraient blanchies.
+      const pm = mat as THREE.MeshPhysicalMaterial;
+      if (pm.isMeshPhysicalMaterial && pm.sheen > 0) pm.sheenColor.multiplyScalar(0.06);
     }
     // Les maillages déformés par le squelette sortent souvent de leur boîte de calcul : pas d'élimination.
     m.frustumCulled = false;

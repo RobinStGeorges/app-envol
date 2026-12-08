@@ -17,7 +17,18 @@ export interface Settings {
   graphics: Graphics;
   /** Association des touches (clavier et manette). */
   bindings: Bindings;
+  /** Caméra : écart au champ de vision par défaut de l'oiseau (degrés) et distance (× la distance par défaut). */
+  camera: CameraSettings;
 }
+
+export interface CameraSettings {
+  fov: number;
+  distance: number;
+}
+
+export const CAMERA_LIMITS = { fov: [-25, 30], distance: [0.6, 4] } as const;
+const clamp = (v: unknown, [lo, hi]: readonly [number, number], d: number) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
 
 export type Graphics = 'auto' | 'standard' | 'realiste';
 
@@ -30,6 +41,7 @@ export const DEFAULTS: Settings = {
   vibrate: true,
   graphics: 'auto',
   bindings: DEFAULT_BINDINGS,
+  camera: { fov: 0, distance: 1.6 },
 };
 
 /** Faut-il activer les graphismes réalistes ? Jamais sur téléphone (trop lourd). */
@@ -58,6 +70,15 @@ export function parseSettings(raw: unknown): Settings {
     vibrate: bool('vibrate'),
     graphics: o.graphics === 'standard' || o.graphics === 'realiste' ? o.graphics : 'auto',
     bindings: parseBindings(o.bindings),
+    camera: parseCamera(o.camera),
+  };
+}
+
+export function parseCamera(raw: unknown): CameraSettings {
+  const c = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return {
+    fov: clamp(c.fov, CAMERA_LIMITS.fov, DEFAULTS.camera.fov),
+    distance: clamp(c.distance, CAMERA_LIMITS.distance, DEFAULTS.camera.distance),
   };
 }
 

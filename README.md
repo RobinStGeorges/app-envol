@@ -41,7 +41,7 @@ Après une modification de la maquette, relancer l'export : voir l'en-tête de `
 
 ## Graphismes réalistes (PC)
 
-Case « Graphismes réalistes » sur l'accueil, affichée seulement sur PC (cochée par défaut ; jamais activée sur téléphone). Le mode est dans `src/game/realiste.ts`, chargé à la demande (≈ 3 Mo compressés, surtout les textures d'écorce et de feuilles d'ez-tree), et n'est jamais pré-téléchargé par les téléphones.
+Case « Graphismes réalistes » sur l'écran de choix de l'oiseau, affichée seulement sur PC (cochée par défaut ; jamais activée sur téléphone). Le mode est dans `src/game/realiste.ts`, chargé à la demande (≈ 3 Mo compressés, surtout les textures d'écorce et de feuilles d'ez-tree), et n'est jamais pré-téléchargé par les téléphones.
 
 - Ciel physique (`Sky`), soleil avec ombres portées qui suivent l'oiseau (plus nettes autour d'un petit oiseau), éclairage d'environnement calculé depuis le ciel, brume, nuages procéduraux.
 - Tous les matériaux en PBR ; sol texturé qui mêle herbe, terre, roche (pentes), sable (bord de mer) et neige (sommets).
@@ -62,9 +62,9 @@ Textures : `herbe.jpg`, `terre.jpg`, `terre-normale.jpg` viennent de l'applicati
 | Sur place (colibri) / freiner (autres oiseaux), maintenir | LB | Maj | Bouton ⏸️ (si colibri) |
 | Se poser / repartir | B | Ctrl | Bouton ⬇️ / ⬆️ |
 | Pause | Menu / Affichage | Échap ou P | Bouton ⏸ |
-| Menu d'accueil | Croix ←/→ oiseau, ↑/↓ décor, A décoller | souris | doigt |
+| Menus (carte, oiseau) | Croix pour se déplacer dans la grille, A valider, B revenir | flèches + Entrée, Échap | doigt |
 
-Toutes ces touches (clavier et manette, 2 emplacements par action) et le stick qui dirige se changent dans le **menu pause → Association des touches** ; elles sont enregistrées sur l'appareil. Échap et le bouton Menu mettent toujours en pause.
+Toutes ces touches (clavier et manette, 2 emplacements par action) et le stick qui dirige se changent dans le **menu pause → Paramètres**, avec le champ de vision et la distance de la caméra (curseurs ; à la manette LB/RB et ←/→) ; elles sont enregistrées sur l'appareil. Échap et le bouton Menu mettent toujours en pause.
 
 La manette Xbox est lue avec la Gamepad API du navigateur (Chrome, Edge, Firefox), en USB ou Bluetooth. Il faut appuyer sur un bouton une première fois pour que le navigateur la détecte.
 
@@ -77,7 +77,9 @@ src/
   lib/padMenu.ts       Navigation des menus à la manette (un appui = une action)
   lib/catalog.ts       Oiseaux et décors sélectionnables (couleurs, vitesse, agilité…)
   lib/settings.ts      Réglages locaux, lecture tolérante
-  lib/Home.svelte      Accueil : choix oiseau/décor, réglages
+  lib/Home.svelte      Accueil, étape 1 : choix de la carte (grille 2 colonnes avec aperçus), réglages
+  lib/ChoixOiseau.svelte  Étape 2 : choix de l'oiseau (image du modèle), graphismes, décollage
+  lib/gridNav.ts       Curseur dans les grilles (manette, flèches), chemin des aperçus
   lib/Fly.svelte       Écran de vol : canvas 3D, HUD, pause, plein écran
   lib/TouchControls.svelte  Joystick + bouton ailes
   lib/Game.svelte      Accueil + vol, sans session (réutilisé par le bac à sable)
@@ -94,6 +96,10 @@ src/
 **Ajouter un oiseau ou un décor** : une entrée dans `catalog.ts` suffit (le relief spécial éventuel va dans `terrain.ts`).
 
 La 3D (Three.js, ~140 Ko compressés) n'est chargée qu'au décollage, pour que l'accueil s'ouvre vite.
+
+**Lancer une partie** : `#/` choix de la carte → `#/oiseau` choix de l'oiseau (toucher un oiseau fait décoller) → `#/vol`. Quitter une partie ramène au choix de l'oiseau.
+
+**Images d'aperçu** (`public/apercus/decor-*.webp`, `oiseau-*.webp`, ~10 Ko chacune) : générées par `python scripts/apercus.py [cartes|oiseaux] [ids…]` avec le serveur de dev lancé (Playwright). Les cartes sont des captures du jeu en graphismes réalistes ; les oiseaux viennent de la page de dev `apercu.html?oiseau=<id>` (fond transparent). Si une image manque, le menu affiche l'emoji ou les couleurs de l'oiseau. À régénérer quand on ajoute un oiseau ou une carte.
 
 ## Vérifier
 

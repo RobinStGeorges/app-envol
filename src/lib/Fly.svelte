@@ -12,7 +12,8 @@
   import { keyLabel, padLabel } from './keyLabels';
   import type { FlightMode } from '../game/flight';
   import { isPhone } from './device';
-  import { startEngine, type Engine } from '../game/engine';
+  import { cameraFor, startEngine, type Engine } from '../game/engine';
+  import type { CameraSettings } from './settings';
 
   let {
     bird,
@@ -22,6 +23,7 @@
     oncalibrate,
     onstandard,
     onbindings,
+    oncamera,
   }: {
     bird: BirdSpec;
     decor: DecorSpec;
@@ -31,7 +33,10 @@
     /** Repasser en graphismes standard (proposé si le PC n'arrive pas à suivre). */
     onstandard?: () => void;
     onbindings?: (b: Bindings) => void;
+    oncamera?: (c: CameraSettings) => void;
   } = $props();
+  // svelte-ignore state_referenced_locally
+  const baseFov = cameraFor(bird.wingspan).fov;
 
   /** Écran affiché pendant la pause : menu principal ou association des touches. */
   let menu = $state<'pause' | 'touches'>('pause');
@@ -70,7 +75,7 @@
   let slowCount = 0;
 
   let canvas: HTMLCanvasElement;
-  let engine: Engine | null = null;
+  let engine = $state.raw<Engine | null>(null);
   let error = $state('');
   let paused = $state(false);
   let altitude = $state(0);
@@ -113,6 +118,11 @@
     if (t) oncalibrate?.(t);
   }
 
+  // Réglages de caméra modifiés dans le menu : appliqués tout de suite (la scène reste visible derrière le menu).
+  $effect(() => {
+    engine?.setCamera(settings.camera);
+  });
+
   onMount(() => {
     let alive = true;
     startEngine({
@@ -122,6 +132,7 @@
       readControls,
       realistic,
       detail: isPhone() ? 'mobile' : 'pc',
+      camera: settings.camera,
       onFrame: (st, above) => {
         altitude = above;
         if (st.mode !== mode) mode = st.mode;
@@ -242,7 +253,16 @@
 
     {#if paused && menu === 'touches'}
       <div class="overlay">
-        <KeyBindings bindings={settings.bindings} {padConnected} onchange={(b) => onbindings?.(b)} onback={() => (menu = 'pause')} />
+        <KeyBindings
+          bindings={settings.bindings}
+          {padConnected}
+          onchange={(b) => onbindings?.(b)}
+          onback={() => (menu = 'pause')}
+          camera={settings.camera}
+          {baseFov}
+          oncamera={(c) => oncamera?.(c)}
+          keys={!coarse || padConnected}
+        />
       </div>
     {:else if paused}
       <div class="overlay">
@@ -253,12 +273,10 @@
             <button class="fc-btn fc-btn-block" onclick={calibrate}>Recalibrer l'inclinaison</button>
             <p class="fc-muted small">Tiens le téléphone comme pour voler tout droit, puis appuie.</p>
           {/if}
-          {#if !coarse || padConnected}
-            <button class="fc-btn fc-btn-block" onclick={() => (menu = 'touches')}>⌨️ 🎮 Association des touches</button>
-          {/if}
-          <button class="fc-btn fc-btn-block" onclick={leave}>Changer d'oiseau ou de décor</button>
+          <button class="fc-btn fc-btn-block" onclick={() => (menu = 'touches')}>⚙️ Paramètres (caméra{!coarse || padConnected ? ', touches' : ''})</button>
+          <button class="fc-btn fc-btn-block" onclick={leave}>Changer d'oiseau ou de carte</button>
           {#if padConnected}
-            <p class="fc-muted small">Manette : A reprendre · X touches · Y quitter</p>
+            <p class="fc-muted small">Manette : A reprendre · X paramètres · Y quitter</p>
           {/if}
         </div>
       </div>

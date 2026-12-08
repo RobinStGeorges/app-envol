@@ -1,27 +1,36 @@
 <script lang="ts">
-  // Accueil : choix de l'oiseau et du décor, réglages des commandes, « Décoller ».
+  // Accueil, étape 1 : choix de la carte (grille de 2 colonnes avec aperçu), réglages des commandes.
+  // L'étape 2 (choix de l'oiseau) est dans ChoixOiseau.svelte.
   import { onMount } from 'svelte';
-  import { BIRDS, DECORS, cycle } from './catalog';
+  import { DECORS } from './catalog';
   import type { Settings } from './settings';
   import { XBOX } from './controls';
   import { watchPadButtons } from './padMenu';
   import { requestTiltPermission } from './inputHub';
-  import { useRealistic } from './settings';
-  import { isPhone } from './device';
+  import { apercu, gridMove, gridMoveKey } from './gridNav';
 
   let {
     settings,
     onchange,
-    onfly,
-  }: { settings: Settings; onchange: (s: Settings) => void; onfly: () => void } = $props();
+    onnext,
+  }: { settings: Settings; onchange: (s: Settings) => void; onnext: () => void } = $props();
 
   let padConnected = $state(false);
   let tiltError = $state('');
-  const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
-  const phone = isPhone();
-  const realistic = $derived(useRealistic(settings, phone));
+  let broken = $state<Record<string, boolean>>({});
+  // svelte-ignore state_referenced_locally
+  let cursor = $state(Math.max(0, DECORS.findIndex((d) => d.id === settings.decor)));
+  const cards: HTMLButtonElement[] = [];
 
   const set = (patch: Partial<Settings>) => onchange({ ...settings, ...patch });
+  function choose(i: number) {
+    set({ decor: DECORS[i].id });
+    onnext();
+  }
+  function moveTo(i: number) {
+    cursor = i;
+    cards[i]?.focus();
+  }
 
   async function toggleTilt() {
     tiltError = '';
@@ -30,31 +39,27 @@
     else tiltError = "L'inclinaison n'est pas disponible ou a été refusée sur cet appareil.";
   }
 
-  async function takeOff() {
-    // Plein écran + paysage sur téléphone (Android ; ignoré ailleurs). Doit partir d'un geste.
-    if (coarse) {
-      try {
-        await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
-        await (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape');
-      } catch {
-        // Pas grave : le jeu fonctionne aussi en portrait.
+  onMount(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const i = gridMoveKey(cursor, e.code, DECORS.length);
+      if (i !== cursor && (e.target as HTMLElement)?.closest?.('.grid')) {
+        e.preventDefault();
+        moveTo(i);
       }
-    }
-    onfly();
-  }
-
-  onMount(() =>
-    watchPadButtons(
+    };
+    window.addEventListener('keydown', onKey);
+    const stop = watchPadButtons(
       (b) => {
-        if (b === XBOX.LEFT || b === XBOX.LB) set({ bird: cycle(BIRDS, settings.bird, -1) });
-        else if (b === XBOX.RIGHT || b === XBOX.RB) set({ bird: cycle(BIRDS, settings.bird, 1) });
-        else if (b === XBOX.UP) set({ decor: cycle(DECORS, settings.decor, -1) });
-        else if (b === XBOX.DOWN) set({ decor: cycle(DECORS, settings.decor, 1) });
-        else if (b === XBOX.A || b === XBOX.MENU) takeOff();
+        if (b === XBOX.A || b === XBOX.MENU) choose(cursor);
+        else moveTo(gridMove(cursor, b, DECORS.length));
       },
       (c) => (padConnected = c),
-    ),
-  );
+    );
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      stop();
+    };
+  });
 </script>
 
 <div class="page">
@@ -65,45 +70,31 @@
 
   <div class="title">
     <h1>🕊️ Envol</h1>
-    <p class="fc-muted">Choisis ton oiseau et ton décor, puis prends ton envol</p>
+    <p class="fc-muted">Où veux-tu voler ?</p>
   </div>
 
-  <section>
-    <p class="label">Oiseau</p>
-    <div class="grid">
-      {#each BIRDS as b (b.id)}
-        <button class="pick" aria-pressed={settings.bird === b.id} onclick={() => set({ bird: b.id })}>
-          <span class="swatch">
-            <i style:background={b.colors.back}></i><i style:background={b.colors.belly}></i><i style:background={b.colors.wings}></i>
-          </span>
-          {b.name}
-        </button>
-      {/each}
-    </div>
-  </section>
-
-  <section>
-    <p class="label">Décor</p>
-    <div class="grid">
-      {#each DECORS as d (d.id)}
-        <button class="pick" aria-pressed={settings.decor === d.id} onclick={() => set({ decor: d.id })}>
-          <span class="emoji">{d.emoji}</span>{d.name}
-        </button>
-      {/each}
-    </div>
-  </section>
-
-  {#if !phone}
-    <label class="toggle fc-card realistic">
-      <input type="checkbox" checked={realistic} onchange={() => set({ graphics: realistic ? 'standard' : 'realiste' })} />
-      <span>
-        <strong>Graphismes réalistes</strong>
-        <span class="fc-muted small">Ciel, ombres, vrais arbres, herbe, eau. Pour PC avec carte graphique (premier chargement ~5 Mo).</span>
-      </span>
-    </label>
-  {/if}
-
-  <button class="fc-btn fc-btn-primary fc-btn-block go" onclick={takeOff}>Décoller</button>
+  <div class="grid">
+    {#each DECORS as d, i (d.id)}
+      <button
+        bind:this={cards[i]}
+        class="card"
+        class:cursor={padConnected && cursor === i}
+        aria-current={settings.decor === d.id}
+        onclick={() => choose(i)}
+        onfocus={() => (cursor = i)}
+      >
+        <span class="preview" style:background={d.sky}>
+          {#if !broken[d.id]}
+            <img src={apercu('decor', d.id)} alt="" loading="lazy" onerror={() => (broken = { ...broken, [d.id]: true })} />
+          {:else}
+            <span class="emoji">{d.emoji}</span>
+          {/if}
+        </span>
+        <span class="name">{d.name}</span>
+      </button>
+    {/each}
+  </div>
+  {#if padConnected}<p class="fc-muted small center">Manette : croix pour choisir, A pour valider</p>{/if}
 
   <details class="fc-card">
     <summary>Commandes et réglages</summary>
@@ -122,10 +113,10 @@
         Vibrer à chaque battement d'ailes
       </label>
       <div class="help fc-muted">
-        <p><strong>Manette Xbox</strong> : stick gauche pour diriger, A ou gâchette droite pour battre des ailes, bouton Menu pour la pause. Dans ce menu : croix ←/→ pour l'oiseau, ↑/↓ pour le décor, A pour décoller.</p>
+        <p><strong>Manette Xbox</strong> : stick gauche pour diriger, A ou gâchette droite pour battre des ailes, bouton Menu pour la pause. Dans les menus : croix pour choisir, A pour valider, B pour revenir.</p>
         <p><strong>Clavier</strong> : flèches ou ZQSD, Espace pour battre des ailes, Échap pour la pause.</p>
         <p><strong>Téléphone</strong> : glisse le pouce gauche pour diriger, bouton 🪽 à droite pour battre des ailes.</p>
-        <p>Les touches du clavier et de la manette se changent en vol : menu pause → « Association des touches ».</p>
+        <p>En vol, menu pause → « Paramètres » : touches du clavier et de la manette, champ de vision et distance de la caméra.</p>
       </div>
     </div>
   </details>
@@ -135,48 +126,57 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: 0.5rem;
+    gap: 0.7rem;
   }
-  .pick {
+  .card {
     display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    min-height: 56px;
-    padding: 0.5rem 0.7rem;
+    flex-direction: column;
+    padding: 0;
     font: inherit;
-    font-weight: 600;
     text-align: left;
     color: var(--fc-text);
     background: var(--fc-surface);
     border: 1.5px solid var(--fc-border);
-    border-radius: 14px;
+    border-radius: 16px;
+    overflow: hidden;
     cursor: pointer;
+    transition: transform 0.12s ease;
   }
-  .pick[aria-pressed='true'] {
-    background: var(--ev-soft);
-    color: var(--ev-soft-text);
+  .card:hover,
+  .card:focus-visible,
+  .card.cursor {
     border: 2px solid var(--fc-primary);
+    transform: translateY(-2px);
+    outline: none;
   }
-  .swatch {
-    display: inline-flex;
-    flex-shrink: 0;
+  .card[aria-current='true'] .name::after {
+    content: ' ✓';
+    color: var(--fc-primary);
   }
-  .swatch i {
-    width: 12px;
-    height: 24px;
+  .preview {
+    position: relative;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
   }
-  .swatch i:first-child {
-    border-radius: 6px 0 0 6px;
-  }
-  .swatch i:last-child {
-    border-radius: 0 6px 6px 0;
+  .preview img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
   }
   .emoji {
-    font-size: 1.5rem;
+    font-size: 2.6rem;
   }
-  .go {
-    min-height: 60px;
-    font-size: 1.25rem;
+  .name {
+    display: block;
+    padding: 0.55rem 0.7rem 0.65rem;
+    font-weight: 700;
+  }
+  .center {
+    text-align: center;
   }
   summary {
     min-height: 48px;
@@ -199,21 +199,9 @@
     height: 22px;
     accent-color: var(--fc-primary);
   }
-  .realistic {
-    align-items: flex-start;
-    padding: 0.7rem 0.9rem;
-  }
-  .realistic input {
-    margin-top: 0.15rem;
-    flex-shrink: 0;
-  }
-  .realistic > span {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-  }
   .small {
     font-size: 0.88rem;
+    margin: 0;
   }
   .help p {
     margin: 0.3rem 0;
