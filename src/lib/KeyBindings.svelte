@@ -85,6 +85,8 @@
       else if (!capture && b === XBOX.RIGHT) stepCamera('distance', 0.2);
       else if (!capture && b === XBOX.LB) stepCamera('fov', -5);
       else if (!capture && b === XBOX.RB) stepCamera('fov', 5);
+      else if (!capture && b === XBOX.UP) stepCamera('height', 5);
+      else if (!capture && b === XBOX.DOWN) stepCamera('height', -5);
     });
 
     return () => {
@@ -114,8 +116,13 @@
       <input type="range" min={CAMERA_LIMITS.distance[0]} max={CAMERA_LIMITS.distance[1]} step="0.1" value={camera.distance}
         oninput={(e) => oncamera({ ...camera, distance: +e.currentTarget.value })} />
     </label>
+    <label class="range">
+      <span>Hauteur de la caméra derrière l'oiseau <strong>{Math.round(camera.height)}°</strong></span>
+      <input type="range" min={CAMERA_LIMITS.height[0]} max={CAMERA_LIMITS.height[1]} step="1" value={camera.height}
+        oninput={(e) => oncamera({ ...camera, height: +e.currentTarget.value })} />
+    </label>
     <div class="cam-foot">
-      {#if padConnected}<span class="fc-muted small">Manette : LB / RB champ de vision · ← / → distance</span>{/if}
+      {#if padConnected}<span class="fc-muted small">Manette : LB / RB champ de vision · ← / → distance · ↑ / ↓ hauteur</span>{/if}
       <button class="link" onclick={() => oncamera({ ...DEFAULTS.camera })}>Valeurs par défaut</button>
     </div>
   </section>

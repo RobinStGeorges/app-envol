@@ -92,10 +92,10 @@ import { XBOX } from '../src/lib/controls';
 
 describe('caméra réglable', () => {
   it('valeurs par défaut, bornes et valeurs invalides', () => {
-    expect(parseSettings(null).camera).toEqual({ fov: 0, distance: 1.6 });
-    expect(parseCamera({ fov: 99, distance: 0.1 })).toEqual({ fov: 30, distance: 0.6 });
-    expect(parseCamera({ fov: 'x', distance: NaN })).toEqual({ fov: 0, distance: 1.6 });
-    expect(parseCamera({ fov: -10, distance: 2.5 })).toEqual({ fov: -10, distance: 2.5 });
+    expect(parseSettings(null).camera).toEqual({ fov: 0, distance: 1.6, height: 12 });
+    expect(parseCamera({ fov: 99, distance: 0.1, height: 90 })).toEqual({ fov: 30, distance: 0.6, height: 60 });
+    expect(parseCamera({ fov: 'x', distance: NaN })).toEqual({ fov: 0, distance: 1.6, height: 12 }); // anciens réglages sans hauteur
+    expect(parseCamera({ fov: -10, distance: 2.5, height: 30 })).toEqual({ fov: -10, distance: 2.5, height: 30 });
   });
 });
 

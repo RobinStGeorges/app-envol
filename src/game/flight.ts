@@ -170,6 +170,8 @@ export function step(
   if (p.walker) return stepWalk(s, c, dt, p, groundAt);
   const { mode, takeoff } = nextMode(s, c, p);
   let st: FlightState = { ...s, mode, landHeld: !!c.land };
+  // Sortie de vol en plein looping (se poser, sur place) : assiette ramenée entre -π et π.
+  if (mode !== 'fly' && st.pitch > Math.PI) st.pitch -= Math.PI * 2;
   if (takeoff) {
     // Envol : petit bond vers le haut, nez levé, vitesse reprise progressivement.
     st = { ...st, speed: p.cruise * 0.7, pitch: 0.35, y: st.y + (p.radius ?? 0.6) * 0.6, vy: 0, grounded: false };
@@ -201,7 +203,14 @@ function stepFly(s: FlightState, c: Controls, dt: number, p: FlightParams, groun
   const roll = lerp(s.roll, -effectiveTurn * ROLL_MAX, dt * 4);
 
   // Tangage : on vise une assiette, avec retour doux à l'horizontale quand on lâche.
-  const pitch = lerp(s.pitch, c.climb * MAX_PITCH, dt * PITCH_RATE * 2);
+  // Looping : en gardant « monter » enfoncé, le nez continue de tourner au-delà de la verticale,
+  // l'oiseau passe sur le dos puis redescend. Lâché après la verticale, il finit le looping (jamais à l'envers).
+  const looping = s.pitch > MAX_PITCH + 0.02;
+  const loopRate = 1.4 + 0.35 * p.agility; // rad/s : ~2,6 s le tour pour une mésange
+  let pitch: number;
+  if ((c.climb > 0.9 && (looping || s.pitch >= MAX_PITCH * 0.93)) || (looping && s.pitch >= Math.PI / 2)) pitch = s.pitch + loopRate * dt;
+  else pitch = lerp(s.pitch, c.climb * MAX_PITCH, dt * PITCH_RATE * 2);
+  if (pitch >= Math.PI * 2) pitch -= Math.PI * 2; // tour complet : de nouveau à l'horizontale
 
   // Les forces suivent la vitesse de croisière : une mésange (4,5 m/s) n'accélère pas comme un gypaète.
   const k = p.cruise / 12;

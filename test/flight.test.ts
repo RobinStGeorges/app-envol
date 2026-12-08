@@ -21,6 +21,29 @@ describe('vol', () => {
     expect(s.x).toBeGreaterThan(0);
     expect(s.roll).toBeLessThan(0); // aile droite vers le bas
   });
+  it('garder « monter » enfoncé fait un looping complet, et recommence', () => {
+    let s = start();
+    let maxPitch = 0, wraps = 0, prev = s.pitch;
+    for (let t = 0; t < 8; t += 1 / 60) {
+      s = step(s, { turn: 0, climb: 1, flap: false }, 1 / 60, P);
+      maxPitch = Math.max(maxPitch, s.pitch);
+      if (s.pitch < prev - 3) wraps++;
+      prev = s.pitch;
+    }
+    expect(maxPitch).toBeGreaterThan(Math.PI * 1.5); // passé sur le dos puis nez vers le bas
+    expect(wraps).toBeGreaterThanOrEqual(1); // tour complet, de nouveau à l'horizontale
+  });
+  it('lâché après la verticale, l’oiseau finit son looping et revient à plat', () => {
+    let s = start();
+    while (s.pitch < Math.PI / 2 + 0.1) s = step(s, { turn: 0, climb: 1, flap: false }, 1 / 60, P);
+    s = run(s, NEUTRAL, 6);
+    expect(Math.abs(s.pitch)).toBeLessThan(0.1);
+    expect(s.y).toBeGreaterThan(30);
+  });
+  it('lâché avant la verticale, pas de looping : retour doux à l’horizontale', () => {
+    const s = run(run(start(), { turn: 0, climb: 1, flap: false }, 0.4), NEUTRAL, 3);
+    expect(Math.abs(s.pitch)).toBeLessThan(0.1);
+  });
   it('monter fait prendre de l’altitude, piquer accélère', () => {
     const up = run(start(), { turn: 0, climb: 1, flap: false }, 2);
     expect(up.y).toBeGreaterThan(45);

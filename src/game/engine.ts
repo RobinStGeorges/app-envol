@@ -20,7 +20,7 @@ export interface EngineOptions {
   /** Images par seconde mesurées (toutes les 2 s environ). */
   onFps?: (fps: number) => void;
   /** Réglages de caméra du joueur (champ de vision en plus/moins, distance multipliée). */
-  camera?: { fov: number; distance: number };
+  camera?: { fov: number; distance: number; height?: number };
   /** Facultatif : reçoit l'état à chaque image (HUD, sons, vibrations…). */
   onFrame?: (s: FlightState, aboveGround: number) => void;
 }
@@ -30,7 +30,7 @@ export interface Engine {
   resume(): void;
   readonly paused: boolean;
   /** Change le champ de vision et la distance de la caméra (effet immédiat, même en pause). */
-  setCamera(c: { fov: number; distance: number }): void;
+  setCamera(c: { fov: number; distance: number; height?: number }): void;
   dispose(): void;
 }
 
@@ -71,9 +71,12 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     ? { ...cameraFor(o.bird.wingspan * 0.4), radius: cameraFor(o.bird.wingspan).radius, up: 0.2 }
     : cameraFor(o.bird.wingspan);
   const cam = { ...base };
-  const applyCamera = (c: { fov: number; distance: number } = { fov: 0, distance: 1 }) => {
-    cam.back = base.back * c.distance;
-    cam.up = base.up * (0.6 + 0.4 * c.distance); // un peu plus haut quand on recule, pour voir par-dessus l'oiseau
+  const applyCamera = (c: { fov: number; distance: number; height?: number } = { fov: 0, distance: 1 }) => {
+    // Distance le long du dos de l'oiseau, hauteur réglée par un angle (degrés) au-dessus de son dos.
+    const d = base.back * c.distance;
+    const a = ((c.height ?? 12) * Math.PI) / 180;
+    cam.back = d * Math.cos(a);
+    cam.up = d * Math.sin(a) + base.up * 0.25; // un peu au-dessus de l'axe même à 0°, pour voir par-dessus l'oiseau
     cam.fov = Math.min(110, Math.max(30, base.fov + c.fov));
   };
   applyCamera(o.camera);
@@ -156,12 +159,15 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const target = new THREE.Vector3();
   const look = new THREE.Vector3();
   const probe = { x: 0, y: 0, z: 0 };
+  const camUp = new THREE.Vector3(0, 1, 0);
+  const upTarget = new THREE.Vector3();
   const placeCamera = (dt: number, snap = false) => {
-    const fx = -Math.sin(state.yaw);
-    const fz = -Math.cos(state.yaw);
-    // L'assiette ne baisse la caméra qu'en vol (pas quand le colibri se redresse sur place ou quand l'oiseau sautille).
-    const camPitch = state.mode === 'fly' ? state.pitch : 0;
-    target.set(state.x - fx * cam.back, state.y + cam.up - Math.sin(camPitch) * cam.back * 0.5, state.z - fz * cam.back);
+    // Caméra derrière l'oiseau, dans son repère : en vol elle suit l'assiette (looping compris, la tête en bas avec lui).
+    const p = state.mode === 'fly' ? state.pitch : 0;
+    const cp = Math.cos(p), sp = Math.sin(p), sy = Math.sin(state.yaw), cy = Math.cos(state.yaw);
+    const fx = -sy * cp, fy = sp, fz = -cy * cp; // avant de l'oiseau
+    const ux = sy * sp, uy = cp, uz = cy * sp; // dos de l'oiseau
+    target.set(state.x - fx * cam.back + ux * cam.up, state.y - fy * cam.back + uy * cam.up, state.z - fz * cam.back + uz * cam.up);
     // Pas de caméra à travers les murs : on la rapproche de l'oiseau jusqu'au premier obstacle.
     if (colliders) {
       const steps = 8;
@@ -180,12 +186,15 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     }
     const minY = groundAt(target.x, target.z) + cam.near * 3;
     if (target.y < minY) target.y = minY;
-    look.set(state.x + fx * base.back, state.y + cam.up * 0.4, state.z + fz * base.back);
+    look.set(state.x + fx * base.back + ux * cam.up * 0.4, state.y + fy * base.back + uy * cam.up * 0.4, state.z + fz * base.back + uz * cam.up * 0.4);
+    upTarget.set(ux, uy, uz);
     // On lisse le décalage caméra → oiseau (pas la position absolue) : sinon le retard grandit avec la vitesse,
     // invisible pour un gypaète mais énorme pour une mésange de 19 cm.
     const t = snap ? 1 : 1 - Math.exp(-dt * 6);
     camPos.lerp(target.sub(birdPos.set(state.x, state.y, state.z)), t);
     camLook.lerp(look.sub(birdPos), t);
+    camUp.lerp(upTarget, t).normalize();
+    camera.up.copy(camUp);
     camera.position.copy(birdPos).add(camPos);
     camera.lookAt(birdPos.add(camLook));
     camera.fov = cam.fov + Math.min(14, Math.max(0, ((state.speed - params.cruise) / params.cruise) * 12));
