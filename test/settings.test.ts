@@ -74,6 +74,7 @@ describe('oiseaux modélisés dans Blender', () => {
   it('la mésange et le colibri sont modélisés', () => {
     expect(BIRDS.find((b) => b.id === 'mesange')?.model).toBe('mesange');
     expect(BIRDS.find((b) => b.id === 'colibri')?.model).toBe('colibri');
+    expect(BIRDS.find((b) => b.id === 'gypaete')?.model).toBe('gypaete');
   });
   it('chaque oiseau modélisé a ses deux niveaux de détail, légers', () => {
     for (const b of BIRDS.filter((x) => x.model)) {

@@ -25,6 +25,18 @@ individuelles en géométrie 3D, ailes articulées sur squelette, plumage par co
     LOD=mobile python build_colibri.py    # → out/colibri_mobile.blend  (~16 000 triangles)
     SCALE=0.56 python render.py out/colibri_pc.blend out/rendus_colibri   # caméra rapprochée (oiseau plus petit)
 
+## Gypaète barbu (adulte)
+
+- `gypaete.py` : couleurs (tête crème, bandeau et barbe noirs, cou et dessous roux, dessus ardoise strié de blanc),
+  silhouette, types de plumes (dos strié, cou en plumes lancéolées, primaires échancrées) ; unités : décimètres
+- `build_gypaete.py` : ailes longues et étroites (10 primaires dont 5 « doigts », 16 secondaires, 3 tertiaires,
+  couvertures striées), queue cunéiforme de 12 rectrices, bec crochu, barbe de soies, œil jaune à anneau rouge,
+  « culottes » rousses emplumées, doigts gris et serres
+
+    LOD=pc python build_gypaete.py      # ~66 000 triangles
+    LOD=mobile python build_gypaete.py  # ~16 000 triangles
+    SCALE=1.3 python render.py out/gypaete_pc.blend out/rendus_gypaete
+
 ## Chat tigré gris
 
 - `build_chat.py` : tronc, queue et cou en une peau continue (modificateur Skin + subdivision), une peau par

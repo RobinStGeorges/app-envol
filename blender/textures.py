@@ -165,7 +165,7 @@ def build_atlas(styles, path_prefix):
     return uv
 
 
-def iris_texture(path, iris='#3a2414', size=256, seed=5):
+def iris_texture(path, iris='#3a2414', size=256, seed=5, pupil=0.42):
     """Œil : iris brun à fibres radiales, anneau limbique sombre, pupille noire."""
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
     cx = cy = size / 2
@@ -175,6 +175,6 @@ def iris_texture(path, iris='#3a2414', size=256, seed=5):
     fib = 0.75 + 0.25 * np.sin(a * 90 + value_noise((size, size), 6, seed) * 6) * (0.5 + 0.5 * value_noise((size, size), 14, seed + 1))
     col = base[None, None, :] * fib[..., None] * (0.7 + 0.5 * r[..., None])
     col = np.where((r > 0.86)[..., None], col * 0.35, col)  # anneau limbique
-    col = np.where((r < 0.42)[..., None], np.array([0.01, 0.01, 0.012]), col)  # pupille
+    col = np.where((r < pupil)[..., None], np.array([0.01, 0.01, 0.012]), col)  # pupille
     col = np.where((r > 0.98)[..., None], np.array([0.02, 0.02, 0.02]), col)
     Image.fromarray((np.clip(col, 0, 1) * 255).astype(np.uint8), 'RGB').save(path)
