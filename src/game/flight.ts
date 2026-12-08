@@ -63,7 +63,7 @@ export interface FlightParams {
 }
 
 /** Chat : vitesse de course (× la marche), hauteur de saut (m), hauteur de marche franchie sans sauter (m). */
-export const WALK = { run: 4.2, back: 0.45, jump: 1.0, runJump: 1.2, stepUp: 0.13, strideWalk: 0.34, strideRun: 0.8 };
+export const WALK = { run: 4.2, back: 0.45, jump: 1.0, runJump: 1.2, stepUp: 0.22, strideWalk: 0.34, strideRun: 0.8 };
 
 export const MAX_PITCH = 0.9; // ~50°
 const PITCH_RATE = 1.6;
@@ -262,7 +262,15 @@ function stepPerched(s: FlightState, c: Controls, dt: number, p: FlightParams, g
   }
   // La gravité s'applique toujours : elle garde l'oiseau au contact (et le fait tomber d'une table).
   vy -= G * dt;
-  const r = settle(s.x - Math.sin(yaw) * speed * dt, s.y + vy * dt, s.z - Math.cos(yaw) * speed * dt, p, groundAt);
+  const dx = -Math.sin(yaw) * speed * dt;
+  const dz = -Math.cos(yaw) * speed * dt;
+  let r = settle(s.x + dx, s.y + vy * dt, s.z + dz, p, groundAt);
+  // Marche d'escalier : un petit saut bloqué par la contremarche monte quand même sur la marche.
+  const wanted = Math.hypot(dx, dz);
+  if (wanted > 1e-5 && Math.hypot(r.x - s.x, r.z - s.z) < wanted * 0.5 && vy > -2) {
+    const up = settle(s.x + dx, s.y + WALK.stepUp, s.z + dz, p, groundAt);
+    if (Math.hypot(up.x - s.x, up.z - s.z) > wanted * 0.8 && up.y <= s.y + WALK.stepUp + 1e-6) r = up;
+  }
   if (r.grounded && vy <= 0) {
     vy = 0;
     speed = 0;

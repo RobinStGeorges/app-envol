@@ -169,6 +169,17 @@ describe('freiner et virer serré (intérieur de la maison)', () => {
 
 import { WALK } from '../src/game/flight';
 
+describe('oiseau posé : sautille sur les marches', () => {
+  it('une mésange posée monte une marche de 19 cm en sautillant', () => {
+    const m = birdById('mesange');
+    const p: FlightParams = { cruise: m.speed, agility: m.agility, worldRadius: 300, ceiling: 100, radius: 0.05, wingspan: m.wingspan, flapRate: 1, collide: buildColliders([[0, 0.095, -2.5, 1, 0.095, 2]]).resolve };
+    let s: FlightState = { ...initialState(0), y: 0.05, z: 0, speed: 0, vy: 0, mode: 'perched', grounded: true };
+    s = run(s, C({ climb: 1 }), 6, p);
+    expect(s.y).toBeGreaterThan(0.19 + 0.05 - 0.01);
+    expect(s.z).toBeLessThan(-0.6);
+  });
+});
+
 describe('chat : marche, course, saut', () => {
   const chat = birdById('chat');
   const PC = (extra: Partial<FlightParams> = {}): FlightParams => ({
@@ -227,6 +238,14 @@ describe('chat : marche, course, saut', () => {
     const m = run(sol(), C({ climb: 1 }), 1.5, PC({ collide: marche.resolve }));
     expect(m.y).toBeCloseTo(0.12 + 0.11, 2);
     expect(m.z).toBeLessThan(-0.6);
+  });
+  it('monte un escalier de maison (marches de 19 cm) sans sauter', () => {
+    // 6 marches de 19 cm × 28 cm, à partir de z = -0,5, en montant vers -z.
+    const boxes: number[][] = [];
+    for (let i = 0; i < 6; i++) boxes.push([0, ((i + 1) * 0.19) / 2, -0.5 - 0.14 - i * 0.28 - 2, 1, ((i + 1) * 0.19) / 2, 0.14 + 2]);
+    const esc = buildColliders(boxes);
+    const s = run(sol(), C({ climb: 1 }), 4, PC({ collide: esc.resolve }));
+    expect(s.y).toBeGreaterThan(6 * 0.19 + 0.11 - 0.02);
   });
   it('s’arrête au bord de l’eau', () => {
     const s = run(sol(), C({ climb: 1 }), 3, PC({ wet: (_x, z) => z < -1 }));
