@@ -74,7 +74,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   up: 'Monter',
   down: 'Piquer',
   flap: 'Battre des ailes',
-  hover: 'Sur place (colibri)',
+  hover: 'Sur place (colibri) / freiner',
   land: 'Se poser / repartir',
   pause: 'Pause',
 };

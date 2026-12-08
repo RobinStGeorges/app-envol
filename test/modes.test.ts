@@ -136,3 +136,33 @@ describe('se poser et sautiller', () => {
     expect(hopFor(2.7).distance).toBeGreaterThan(1);
   });
 });
+
+describe('freiner et virer serré (intérieur de la maison)', () => {
+  const mesange = birdById('mesange');
+  const PM: FlightParams = { cruise: mesange.speed, agility: mesange.agility, worldRadius: 300, ceiling: 100, radius: 0.04, canHover: false, wingspan: mesange.wingspan };
+  const start = (): FlightState => ({ ...initialState(0), y: 3, speed: mesange.speed });
+  it('Maj (oiseau sans sur place) : ralentit fortement sans tomber', () => {
+    const s = run(start(), C({ hover: true }), 2, PM);
+    expect(s.mode).toBe('fly');
+    expect(s.speed).toBeLessThan(mesange.speed * 0.3);
+    expect(s.y).toBeGreaterThan(2.9);
+  });
+  it('lent, l’oiseau fait demi-tour dans un couloir de moins d’un mètre', () => {
+    let s = run(start(), C({ hover: true }), 2, PM); // freine
+    const x0 = s.x;
+    let maxDx = 0;
+    let turned = 0;
+    for (let t = 0; t < 1.2; t += 1 / 60) {
+      const before = s.yaw;
+      s = step(s, C({ hover: true, turn: 1 }), 1 / 60, PM);
+      turned += Math.abs(Math.atan2(Math.sin(s.yaw - before), Math.cos(s.yaw - before)));
+      maxDx = Math.max(maxDx, Math.abs(s.x - x0));
+    }
+    expect(turned).toBeGreaterThan(Math.PI); // demi-tour complet
+    expect(maxDx).toBeLessThan(0.45); // dans moins d'un mètre de large
+  });
+  it('à pleine vitesse, le virage reste ample (pas de changement en extérieur)', () => {
+    const a = run(start(), C({ turn: 1 }), 0.5, PM);
+    expect(Math.abs(a.yaw)).toBeLessThan(mesange.agility * 0.5 * 1.15);
+  });
+});

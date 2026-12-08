@@ -88,9 +88,13 @@
 
   let lastFlap = false;
   let lastHover = false;
+  let brakeHintShown = false;
   function readControls(): Controls {
     const c = hub.read();
-    if (c.hover && !lastHover && !bird.canHover) showToast(`Seul le colibri sait faire du sur place`);
+    if (c.hover && !lastHover && !bird.canHover && !brakeHintShown) {
+      brakeHintShown = true;
+      showToast(`${keyFor('hover')} : freiner (seul le colibri sait faire du sur place)`);
+    }
     lastHover = !!c.hover;
     if (c.flap && !lastFlap && settings.vibrate && coarse) navigator.vibrate?.(12);
     lastFlap = c.flap;
@@ -117,6 +121,7 @@
       decor,
       readControls,
       realistic,
+      detail: isPhone() ? 'mobile' : 'pc',
       onFrame: (st, above) => {
         altitude = above;
         if (st.mode !== mode) mode = st.mode;

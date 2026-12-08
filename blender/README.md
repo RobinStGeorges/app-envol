@@ -1,0 +1,48 @@
+# Oiseaux 3D détaillés (Blender)
+
+Modèles d'oiseaux construits dans Blender par script Python (`bpy`) : corps sculpté par loft, plumes
+individuelles en géométrie 3D, ailes articulées sur squelette, plumage par couches.
+
+## Mésange bleue (modèle de référence)
+
+- `build_mesange.py` : construit le modèle → `sortie/mesange_pc.blend` ou `sortie/mesange_mobile.blend`
+- `render.py` : rendus de présentation (Cycles) → `python render.py sortie/mesange.blend sortie/rendus [vues]`
+  (vues : face34, profil, dessus, face, dessous, tete, pose34, poseprofil, posedos)
+- `export.py` : export glTF pour le jeu → `python export.py sortie/mesange.blend sortie/mesange.glb`
+- `builder.py` : outils génériques (plume 3D, loft du corps, échantillonnage du plumage, squelette, matériaux)
+- `textures.py` : textures de plumes procédurales (rachis, barbes, fentes, duvet, normales, rugosité)
+- `mesange.py` : tout ce qui est propre à l'espèce (couleurs, styles de plumes, silhouette, motifs de la tête)
+
+Pour une nouvelle espèce : copier `mesange.py` (couleurs, motifs, silhouette, longueurs de plumes) et adapter
+`build_mesange.py` (nombre et longueur des rémiges, forme de queue, bec, pattes).
+
+### Installation (Python 3.13)
+
+    pip install bpy==5.3.0 numpy pillow
+
+### Deux niveaux de détail
+
+    LOD=pc python build_mesange.py       # → sortie/mesange_pc.blend      (~57 000 triangles)
+    LOD=mobile python build_mesange.py   # → sortie/mesange_mobile.blend  (~17 000 triangles, textures 2× plus petites)
+    python export.py sortie/mesange_pc.blend sortie/mesange_pc.glb
+    npx @gltf-transform/cli optimize sortie/mesange_pc.glb ../public/oiseaux/mesange-pc.glb \
+        --compress meshopt --texture-compress webp --simplify false --join false --instance false --palette false
+
+(idem pour `mobile` → `../public/oiseaux/mesange-mobile.glb`). Sous Windows (PowerShell) : `$env:LOD="mobile"`.
+
+Le PC allège le sous-plumage (caché sous les plumes) et garde les rachis 3D ; la version mobile a des plumes de
+contour plus grandes et moins nombreuses (~520 au lieu de ~1 800), sans rachis 3D, avec des textures 1024 px.
+
+Ou ouvrir `sortie/mesange.blend` directement dans Blender 5.x.
+
+### Organisation du modèle (collections dans Blender)
+
+- Corps (sous-plumage sculpté, couleurs par zone)
+- Plumage : ~1 800 plumes de contour, orientées selon le sens du plumage, tailles par zone
+- Ailes : par aile 10 primaires, 6 secondaires, 3 tertiaires, grandes couvertures (barre alaire blanche),
+  couvertures primaires, moyennes et petites couvertures, alule, sous-alaires, scapulaires, membrane alaire
+- Queue : 12 rectrices (bord externe blanc), sus-caudales, sous-caudales
+- Tête : bec en deux mandibules, narines, yeux (iris, pupille, cornée), paupières
+- Pattes : tarse écailleux, 4 doigts articulés, griffes
+- Squelette : 18 os (corps, tête, queue ; humérus, avant-bras, main, doigt ; cuisse, tarse, pied)
+- Clé de forme « aile_repliee » : position aile pliée (les plumes pivotent à leur base comme chez l'oiseau)

@@ -182,8 +182,11 @@ function stepFly(s: FlightState, c: Controls, dt: number, p: FlightParams, groun
   const turnInput = clamp1(c.turn);
   const pull = boundaryTurn(s, p.worldRadius, p.centerX, p.centerZ);
   const effectiveTurn = clamp1(-pull + turnInput * (1 - Math.abs(pull)));
+  // Plus l'oiseau est lent, plus il vire serré (jusqu'à ×2,6) : indispensable pour passer une porte depuis un couloir.
+  const slow = Math.min(1, Math.max(0, (p.cruise - s.speed) / (p.cruise * 0.65)));
+  const turnRate = p.agility * (1 + 1.6 * slow);
   // turn > 0 (droite) fait diminuer yaw (sens horaire vu du dessus).
-  const yaw = wrapAngle(s.yaw - effectiveTurn * p.agility * dt);
+  const yaw = wrapAngle(s.yaw - effectiveTurn * turnRate * dt);
   const roll = lerp(s.roll, -effectiveTurn * ROLL_MAX, dt * 4);
 
   // Tangage : on vise une assiette, avec retour doux à l'horizontale quand on lâche.
@@ -193,19 +196,21 @@ function stepFly(s: FlightState, c: Controls, dt: number, p: FlightParams, groun
   const k = p.cruise / 12;
 
   // Vitesse : piquer accélère, monter ralentit, battre des ailes relance vers la croisière.
+  // Freiner (touche Maj pour les oiseaux qui ne font pas de sur place) : l'oiseau ralentit fortement.
+  const braking = !!c.hover && !p.canHover;
   let speed = s.speed;
   speed += -Math.sin(pitch) * G * k * dt; // gravité le long de la trajectoire
   if (c.flap) speed += p.cruise * 0.9 * dt;
-  speed = lerp(speed, p.cruise, dt * 0.35); // l'oiseau tend vers sa vitesse de croisière
-  speed = Math.max(p.cruise * 0.35, Math.min(p.cruise * 2.2, speed));
+  speed = braking ? lerp(speed, p.cruise * 0.2, dt * 3) : lerp(speed, p.cruise, dt * 0.35); // tend vers la croisière
+  speed = Math.max(p.cruise * (braking ? 0.2 : 0.35), Math.min(p.cruise * 2.2, speed));
 
   const horiz = Math.cos(pitch) * speed;
   let y = s.y + Math.sin(pitch) * speed * dt;
   if (c.flap) y += 2.2 * k * dt; // battre des ailes fait un peu monter
-  else y -= 0.6 * k * dt; // planer sans battre fait descendre lentement
+  else if (!braking) y -= 0.6 * k * dt; // planer sans battre fait descendre lentement (en freinant, l'oiseau bat des ailes pour se maintenir)
   const r = settle(s.x - Math.sin(yaw) * horiz * dt, y, s.z - Math.cos(yaw) * horiz * dt, p, groundAt);
 
-  const flapSpeed = (c.flap ? 14 : r.grounded ? 0 : 2.5) * (p.flapRate ?? 1);
+  const flapSpeed = (c.flap || braking ? 14 : r.grounded ? 0 : 2.5) * (p.flapRate ?? 1);
   const flapPhase = (s.flapPhase + flapSpeed * dt) % (Math.PI * 2);
   return { ...s, ...r, yaw, pitch, roll, speed, flapPhase, vy: 0 };
 }

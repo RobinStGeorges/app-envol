@@ -67,3 +67,17 @@ describe('graphismes réalistes', () => {
     expect(decorPlacements(decorById('mer')).every((p) => p.y >= 0.3)).toBe(true); // rien sous l'eau
   });
 });
+
+import { existsSync, statSync } from 'node:fs';
+
+describe('oiseaux modélisés dans Blender', () => {
+  it('la mésange a ses deux niveaux de détail, légers', () => {
+    const m = BIRDS.find((b) => b.id === 'mesange');
+    expect(m?.model).toBe('mesange');
+    for (const [lod, max] of [['pc', 1.5e6], ['mobile', 0.5e6]] as const) {
+      const f = `public/oiseaux/mesange-${lod}.glb`;
+      expect(existsSync(f)).toBe(true);
+      expect(statSync(f).size).toBeLessThan(max);
+    }
+  });
+});

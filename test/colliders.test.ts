@@ -88,6 +88,36 @@ describe('carte de la maison', () => {
     for (let x = -0.4; x <= 0.2; x += 0.02) if (house.blocked({ x, y: 1.2, z: 6 }, 0.03)) blocked = true;
     expect(blocked).toBe(true);
   });
+  it('grenier : le passage entre les deux parties est ouvert, le pignon autour bloque', () => {
+    // Passage de 0,80 × 1,20 m dans le pignon du mur porteur (x ≈ 3,2 ; z 4,63–5,43 ; y 5,13–6,33).
+    for (let x = 2.9; x <= 3.6; x += 0.05) expect(house.blocked({ x, y: 5.6, z: 5.03 }, 0.05)).toBe(false);
+    let wall = false;
+    for (let x = 2.9; x <= 3.6; x += 0.05) if (house.blocked({ x, y: 5.6, z: 3.4 }, 0.05)) wall = true;
+    expect(wall).toBe(true);
+  });
+  it('le plancher du RDC arrête l’oiseau (il ne tombe plus au sous-sol)', () => {
+    expect(house.blocked({ x: 1.6, y: -0.02, z: 4 }, 0.02)).toBe(true); // séjour
+    expect(house.blocked({ x: 5.5, y: -0.02, z: 1.5 }, 0.02)).toBe(true); // bureau
+    expect(house.blocked({ x: 1.6, y: 0.05, z: 4 }, 0.02)).toBe(false); // juste au-dessus : libre
+    expect(house.blocked({ x: 3.7, y: -0.02, z: 4.8 }, 0.02)).toBe(false); // trémie de l'escalier de la cave
+  });
+  it('la cage d’escalier vers l’étage reste ouverte, les chambres ont un plafond', () => {
+    expect(house.blocked({ x: 3.6, y: 2.6, z: 4.8 }, 0.02)).toBe(false);
+    let ceiling = false;
+    for (let y = 5.0; y <= 5.4; y += 0.02) if (house.blocked({ x: 1.5, y, z: 1.5 }, 0.01)) ceiling = true;
+    expect(ceiling).toBe(true);
+  });
+  it('se poser au RDC : l’oiseau atterrit sur le plancher du séjour', () => {
+    const p = { cruise: 4.5, agility: 2.9, worldRadius: 60, ceiling: 30, radius: 0.04, collide: house.resolve, wingspan: 0.19 };
+    let s = { ...initialState(0), x: 1.6, y: 1.2, z: 4, speed: 0.5 };
+    for (let i = 0; i < 300; i++) s = step(s, { turn: 0, climb: 0, flap: false, land: i < 2 }, 1 / 60, p, (x, z) => maisonGround(x, z));
+    expect(s.mode).toBe('perched');
+    expect(s.y).toBeGreaterThan(0);
+    expect(s.y).toBeLessThan(0.1);
+  });
+  it('la porte du garage est ouverte', () => {
+    for (let z = 8.2; z <= 8.9; z += 0.05) expect(house.blocked({ x: 1.6, y: -1.2, z }, 0.05)).toBe(false);
+  });
   it('on peut voler dans le séjour', () => {
     expect(house.blocked({ x: 1.6, y: 1.8, z: 4.2 }, 0.05)).toBe(false);
   });

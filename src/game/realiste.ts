@@ -175,6 +175,8 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
         transparent: lm.transparent,
         opacity: lm.opacity,
         side: lm.side,
+        vertexColors: lm.vertexColors,
+        alphaTest: lm.alphaTest,
       }),
     );
     return s;

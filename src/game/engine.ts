@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { BirdSpec, DecorSpec } from '../lib/catalog';
 import type { Controls } from '../lib/controls';
-import { buildBird } from './bird';
+import { buildBird, type BirdModel } from './bird';
 import { initialState, step, type FlightState } from './flight';
 import { buildWorld, type WorldInfo } from './world';
 
@@ -15,6 +15,8 @@ export interface EngineOptions {
   readControls: () => Controls;
   /** Graphismes réalistes (PC) : ciel, ombres, PBR, vrais arbres, herbe, post-traitement. */
   realistic?: boolean;
+  /** Niveau de détail des oiseaux modélisés : 'pc' (~57 000 triangles) ou 'mobile' (~17 000). */
+  detail?: 'pc' | 'mobile';
   /** Images par seconde mesurées (toutes les 2 s environ). */
   onFps?: (fps: number) => void;
   /** Facultatif : reçoit l'état à chaque image (HUD, sons, vibrations…). */
@@ -62,7 +64,19 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
 
   const cam = cameraFor(o.bird.wingspan);
   const camera = new THREE.PerspectiveCamera(cam.fov, 1, cam.near, 2000);
-  const bird = buildBird(o.bird);
+  // Oiseau : modèle détaillé (Blender) s'il existe, sinon oiseau construit en code.
+  let bird: BirdModel = buildBird(o.bird);
+  if (o.bird.model) {
+    try {
+      const { loadGltfBird } = await import('./gltfBird');
+      const url = `${import.meta.env.BASE_URL}oiseaux/${o.bird.model}-${o.detail ?? 'pc'}.glb`;
+      const detailed = await loadGltfBird(o.bird, url);
+      bird.dispose();
+      bird = detailed;
+    } catch (e) {
+      console.warn('Modèle détaillé indisponible, oiseau simplifié utilisé', e);
+    }
+  }
   bird.root.rotation.order = 'YXZ';
   scene.add(bird.root);
 
@@ -175,7 +189,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       state = step(state, c, dt, params, groundAt);
       bird.root.position.set(state.x, state.y, state.z);
       bird.root.rotation.set(state.pitch, state.yaw, state.roll);
-      bird.animate(state, c.flap);
+      bird.animate(state, c.flap || (!!c.hover && !o.bird.canHover)); // en freinant, l'oiseau bat des ailes
       placeCamera(dt);
       fx?.update(dt, state);
       o.onFrame?.(state, state.y - groundAt(state.x, state.z));

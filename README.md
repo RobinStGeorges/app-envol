@@ -16,6 +16,8 @@ npm run dev
 - `http://localhost:5183/envol/` : l'app complète (connexion de dev, comme les autres apps)
 - `http://localhost:5183/envol/sandbox.html` : **bac à sable**, le jeu sans connexion ni Firebase, pour itérer vite sur le vol et les décors (pas inclus dans le build)
 
+- `http://localhost:5183/envol/oiseaux.html` : **vitrine des oiseaux**, tous côte à côte à la même taille (boutons Vol / Plané / Posé / Sur place / Atterrissage ; `?vue=dessus` ou `?vue=face`, `&tourne` pour les faire pivoter), pratique pour régler un plumage (pas inclus dans le build)
+
 Pour tester sur ton téléphone en Wi-Fi : `npm run dev -- --host`, puis ouvre l'adresse affichée (`http://192.168.x.x:5183/envol/sandbox.html`).
 L'inclinaison du téléphone exige du HTTPS : en local, elle ne marchera qu'une fois déployée (ou via un tunnel HTTPS).
 
@@ -23,11 +25,17 @@ L'inclinaison du téléphone exige du HTTPS : en local, elle ne marchera qu'une 
 
 Tout est à l'échelle réelle, en mètres. **Colibri** (11 cm, battements très rapides) : il fait du **sur place** tant que Maj est maintenue — il s'arrête net, se redresse, pivote sur lui-même (gauche/droite) et monte ou descend à la verticale (haut/bas).
 
+**Freiner** (Maj, oiseaux sans sur place) : l'oiseau ralentit fortement en battant des ailes. Plus il est lent, plus il vire serré (jusqu'à 2,6 fois plus) : c'est ce qui permet de passer d'un couloir à une chambre dans la maison.
+
 **Se poser** (Ctrl, tous les oiseaux) : l'oiseau freine et descend jusqu'à la surface en dessous (sol, table, toit, rebord…), sort les pattes et replie les ailes. Posé, il **avance en sautillant** (haut), recule (bas), tourne sur place (gauche/droite) ; il repart en battant des ailes ou avec Ctrl. S'il saute du bord d'une table, il tombe puis rouvre les ailes. La taille des sauts dépend de l'oiseau.
 
 Chaque oiseau a son **envergure réelle** (`wingspan` dans `catalog.ts`) : colibri 11 cm, mésange 19 cm, rouge-gorge 21 cm, hirondelle 30 cm, pie 55 cm, hulotte 95 cm, buse 1,20 m, **gypaète barbu 2,70 m**. L'envergure fixe la taille du modèle, la distance de la caméra, le champ de vision (80° pour une mésange, 58° pour un gypaète), la vitesse, le rayon de collision et l'altitude de départ (`cameraFor` dans `engine.ts`). Avec une mésange, on passe par une porte ; pas avec un gypaète.
 
-**Carte « La maison »** : c'est la maquette 3D de la maison (artifact « Maison de Robin – maquette 3D »), exportée dans `public/cartes/maison.glb` (675 Ko, compressé meshopt + WebP) avec `public/cartes/maison-collisions.json` (≈ 2 300 boîtes : murs, meubles, escaliers, toit). Les vitres sont traversables (fenêtres « ouvertes ») et les portes sont ouvertes. Départ au fond du jardin, face à la maison. Le fichier n'est téléchargé que si on choisit cette carte, puis gardé sur le téléphone.
+**Oiseaux modélisés dans Blender** : la mésange bleue est un vrai modèle 3D (dossier `blender/`, plumes individuelles, squelette de 18 os), chargé depuis `public/oiseaux/mesange-pc.glb` (57 000 triangles, 1 Mo) sur ordinateur ou `mesange-mobile.glb` (17 000 triangles, 350 Ko) sur téléphone. L'animation est pilotée par `src/game/gltfBird.ts` : battement (l'humérus lève l'aile, la main suit avec un retard et se replie à la remontée), plané, atterrissage, ailes repliées une fois posé (clé de forme `aile_repliee`), pattes rentrées en vol. Si le modèle ne se charge pas, l'oiseau construit en code prend le relais. Pour régénérer : voir `blender/README.md`.
+
+**Plumages** (autres oiseaux, en attendant leur modèle Blender) : chaque oiseau est construit en code depuis sa fiche du catalogue (`colors` : dos, ventre, calotte, joues, bandeau, gorge, poitrine, primaires, barre alaire, queue, pattes ; `shape` : ailes, queue, fourche, bec, bec crochu, « doigts » des rapaces, grosse tête et disque facial de la chouette). Corps et tête lisses avec motifs, ailes articulées bras + main faites de plumes dessinées sur canevas, queue en éventail, yeux avec reflet, pattes et doigts.
+
+**Carte « La maison »** : c'est la maquette 3D de la maison (artifact « Maison de Robin – maquette 3D »), exportée dans `public/cartes/maison.glb` (675 Ko, compressé meshopt + WebP) avec `public/cartes/maison-collisions.json` (≈ 2 300 boîtes : murs, meubles, escaliers, toit). Les vitres sont traversables (fenêtres « ouvertes »), toutes les portes sont ouvertes à 90° du côté libre (sans rentrer dans un mur), la porte du garage est retirée, et le passage du grenier entre les parties est et ouest est praticable (les murs percés — pignons, passage, fenêtres de pignon — ont des collisions qui suivent leur vraie forme). Les sols et plafonds (plans horizontaux) ont aussi leurs collisions, trémies d'escalier comprises : on se pose sur le plancher du RDC, on monte par la cage d'escalier. Départ au fond du jardin, face à la maison. Le fichier n'est téléchargé que si on choisit cette carte, puis gardé sur le téléphone.
 
 Après une modification de la maquette, relancer l'export : voir l'en-tête de `scripts/export-maison.py`.
 
@@ -51,7 +59,7 @@ Textures : `herbe.jpg`, `terre.jpg`, `terre-normale.jpg` viennent de l'applicati
 |---|---|---|---|
 | Diriger | Stick gauche (ou croix) | Flèches / ZQSD | Pouce gauche (joystick qui apparaît sous le doigt) ou inclinaison |
 | Battre des ailes | A ou gâchette droite | Espace | Bouton 🪽 |
-| Sur place (colibri, maintenir) | LB | Maj | Bouton ⏸️ (si colibri) |
+| Sur place (colibri) / freiner (autres oiseaux), maintenir | LB | Maj | Bouton ⏸️ (si colibri) |
 | Se poser / repartir | B | Ctrl | Bouton ⬇️ / ⬆️ |
 | Pause | Menu / Affichage | Échap ou P | Bouton ⏸ |
 | Menu d'accueil | Croix ←/→ oiseau, ↑/↓ décor, A décoller | souris | doigt |
