@@ -31,16 +31,32 @@ export function seedOf(id: string): number {
  */
 export function maisonGround(x: number, z: number): number {
   if (x > -0.3 && x < 7.5 && z > -0.3 && z < 9.7) return -2.2;
-  if (z < -5.3) return 0.8;
-  if (z < -3.3) return (0.8 * (-3.3 - z)) / 2;
-  if (z < 2) return 0;
-  if (z < 8.5) return (-2 * (z - 2)) / 6.5;
+  // Jardin du fond 80 cm sous la terrasse (mur de soutènement, escalier de 6 marches face à la baie du séjour).
+  if (z < -3.15) return -0.8;
+  // Terrasse au niveau du RDC, seulement devant la façade nord ; à côté, le sol reste au niveau du jardin.
+  if (z < -0.22) return x > -1 && x < 7.42 ? 0 : -0.8;
+  // Côtés de la maison : pente régulière du niveau du jardin (-0,8) à celui de la rue (-2).
+  if (z < 8.5) return -0.8 + (-1.2 * (z + 0.22)) / 8.72;
   return -2;
+}
+
+/**
+ * Sol du quartier autour du terrain, recopié de la maquette (groupe VOISINS) :
+ * côté rue (z > 14,2) au niveau de la rue (-2) ; jardins voisins au niveau de leur RDC (0) à l'avant,
+ * au niveau des jardins du fond (-0,8) à l'arrière ; champ autour à -2,1.
+ */
+export function quartierGround(x: number, z: number): number {
+  if (x > -2 && x < 12.1 && z > -29.55 && z < 14.2) return maisonGround(x, z);
+  if (x < -60 || x > 60 || z < -62 || z > 66) return -2.1;
+  if (z >= 14.2) return -2;
+  const voisin = x > -16 && x < 24; // lots juste à côté : marche au même endroit que chez Robin
+  if (z >= (voisin ? -3.15 : -9.5)) return voisin ? 0 : -0.03;
+  return -0.8;
 }
 
 /** Hauteur du sol en (x, z). */
 export function heightAt(x: number, z: number, d: Pick<DecorSpec, 'id' | 'hills'>): number {
-  if (d.id === 'maison') return maisonGround(x, z);
+  if (d.id === 'maison') return quartierGround(x, z);
   const h = d.hills;
   let y =
     Math.sin(x * 0.013) * Math.cos(z * 0.011) * h +

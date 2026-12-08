@@ -13,9 +13,9 @@ SRC, T, OUT = sys.argv[1], sys.argv[2].rstrip('/') + '/', sys.argv[3]
 CHROME = sys.argv[4] if len(sys.argv) > 4 else None
 JS = r"""
 async () => {
-  const {scene,cols,ground,UP,DOWN,JARDIN,grenierG,roofG,toitExt,west,ceilE,labR,labE,labS,labJ,doors,ren} = window.__EXP();
-  // Tout afficher : étage, grenier, toit extérieur, sous-sol, jardin ; masquer les étiquettes.
-  for (const g of [UP, DOWN, JARDIN, grenierG, roofG, toitExt, west, ceilE]) g.visible = true;
+  const {scene,cols,ground,UP,DOWN,JARDIN,VOISINS,grenierG,roofG,toitExt,west,ceilE,labR,labE,labS,labJ,doors,ren} = window.__EXP();
+  // Tout afficher : étage, grenier, toit extérieur, sous-sol, jardin et tout le quartier (maisons, jardins, rues) ; masquer les étiquettes.
+  for (const g of [UP, DOWN, JARDIN, VOISINS, grenierG, roofG, toitExt, west, ceilE]) g.visible = true;
   // Étiquettes et plans de fond gris autour du terrain (Envol pose son propre terrain) masqués.
   for (const g of [labR, labE, labS, labJ, ground]) g.visible = false;
   ren.clippingPlanes = [];
@@ -134,7 +134,7 @@ async def main():
         await pg.route('**/OrbitControls.js', lambda r: r.fulfill(path=T+'examples/js/controls/OrbitControls.js'))
         src = open(SRC).read()
         assert src.count('function setView(k)') == 1
-        src = src.replace('function setView(k)', 'window.__EXP=()=>({scene,cols,ground,UP,DOWN,JARDIN,grenierG,roofG,toitExt,west,ceilE,labR,labE,labS,labJ,doors,ren});function setView(k)')
+        src = src.replace('function setView(k)', 'window.__EXP=()=>({scene,cols,ground,UP,DOWN,JARDIN,VOISINS,grenierG,roofG,toitExt,west,ceilE,labR,labE,labS,labJ,doors,ren});function setView(k)')
         html = src.replace('</body>', '<script src="https://x.invalid/GLTFExporter.js"></script></body>')
         await pg.route('**/GLTFExporter.js', lambda r: r.fulfill(path=T+'examples/js/exporters/GLTFExporter.js'))
         open('/tmp/maison_export.html','w').write(html)

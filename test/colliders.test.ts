@@ -3,7 +3,7 @@ import { buildColliders } from '../src/game/colliders';
 import { initialState, step, type FlightParams } from '../src/game/flight';
 import { cameraFor } from '../src/game/engine';
 import { BIRDS, birdById, DECORS } from '../src/lib/catalog';
-import { heightAt, maisonGround } from '../src/game/terrain';
+import { heightAt, maisonGround, quartierGround } from '../src/game/terrain';
 import raw from '../public/cartes/maison-collisions.json';
 
 describe('collisions', () => {
@@ -69,11 +69,16 @@ describe('carte de la maison', () => {
     expect(DECORS.find((d) => d.id === 'maison')?.model).toBe('maison');
   });
   it('profil du terrain repris de la maquette', () => {
-    expect(maisonGround(5, -15)).toBeCloseTo(0.8); // jardin du fond
-    expect(maisonGround(-1, 1)).toBe(0); // terrasse au niveau du RDC
+    expect(maisonGround(5, -15)).toBeCloseTo(-0.8); // jardin du fond, plus bas que la terrasse
+    expect(maisonGround(3, -1)).toBe(0); // terrasse au niveau du RDC
+    expect(maisonGround(-1, 4)).toBeCloseTo(-0.8 - (1.2 * 4.22) / 8.72); // côté de la maison, en pente
     expect(maisonGround(3, 12)).toBe(-2); // jardin de devant / rue
     expect(maisonGround(3, 4)).toBe(-2.2); // sous la maison : sol du sous-sol
-    expect(heightAt(5, -15, { id: 'maison', hills: 0 })).toBeCloseTo(0.8);
+    expect(quartierGround(-10, 5)).toBe(0); // jardin voisin, devant
+    expect(quartierGround(-10, -20)).toBeCloseTo(-0.8); // jardin voisin, au fond
+    expect(quartierGround(5, 30)).toBe(-2); // de l'autre côté de la rue
+    expect(quartierGround(5, -15)).toBe(maisonGround(5, -15)); // chez Robin : relief de la maquette
+    expect(heightAt(5, -15, { id: 'maison', hills: 0 })).toBeCloseTo(-0.8);
   });
   const house = buildColliders(raw as number[][]);
   it('le fichier de collisions exporté est complet', () => {
