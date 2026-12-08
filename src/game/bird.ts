@@ -12,7 +12,7 @@ export const modelWingspan = (wing = 1) => 2 * (0.32 + 1.15 * wing);
 export interface BirdModel {
   root: THREE.Group;
   /** Anime l'oiseau selon son état : ailes, pattes, posture. */
-  animate(s: Pick<FlightState, 'mode' | 'flapPhase' | 'grounded'>, flapping: boolean): void;
+  animate(s: Pick<FlightState, 'mode' | 'flapPhase' | 'grounded'> & Partial<Pick<FlightState, 'speed' | 'vy'>>, flapping: boolean): void;
   dispose(): void;
 }
 

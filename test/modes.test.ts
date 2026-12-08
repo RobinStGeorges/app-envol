@@ -166,3 +166,70 @@ describe('freiner et virer serré (intérieur de la maison)', () => {
     expect(Math.abs(a.yaw)).toBeLessThan(mesange.agility * 0.5 * 1.15);
   });
 });
+
+import { WALK } from '../src/game/flight';
+
+describe('chat : marche, course, saut', () => {
+  const chat = birdById('chat');
+  const PC = (extra: Partial<FlightParams> = {}): FlightParams => ({
+    cruise: chat.speed,
+    agility: chat.agility,
+    worldRadius: 300,
+    ceiling: 100,
+    radius: 0.11,
+    wingspan: chat.wingspan,
+    walker: true,
+    ...extra,
+  });
+  const sol = (): FlightState => ({ ...initialState(0), y: 0.11, speed: 0, mode: 'walk', grounded: true });
+
+  it('le chat existe et marche (pas de vol)', () => {
+    expect(chat.walker).toBe(true);
+    expect(chat.model).toBe('chat');
+    const s = run(sol(), C({ climb: 1, flap: false }), 2, PC());
+    expect(s.mode).toBe('walk');
+    expect(s.y).toBeCloseTo(0.11, 3); // reste au sol
+    expect(s.speed).toBeCloseTo(chat.speed, 1);
+    expect(-s.z).toBeGreaterThan(1.2); // avance (vers -z)
+  });
+  it('Maj : il court bien plus vite', () => {
+    const s = run(sol(), C({ climb: 1, hover: true }), 2, PC());
+    expect(s.speed).toBeGreaterThan(chat.speed * WALK.run * 0.9);
+  });
+  it('à l’arrêt sans commande, il ne bouge pas ; bas = recule lentement', () => {
+    const s = run(sol(), C(), 1, PC());
+    expect(Math.hypot(s.x, s.z)).toBeLessThan(1e-6);
+    const b = run(sol(), C({ climb: -1 }), 1.5, PC());
+    expect(b.speed).toBeLessThan(0);
+    expect(b.z).toBeGreaterThan(0);
+  });
+  it('saute (≈ 1 m) et retombe, une seule fois par appui', () => {
+    let s = sol();
+    let maxY = 0;
+    for (let i = 0; i < 120; i++) {
+      s = step(s, C({ flap: true }), 1 / 60, PC());
+      maxY = Math.max(maxY, s.y);
+    }
+    expect(maxY - 0.11).toBeGreaterThan(0.9);
+    expect(maxY - 0.11).toBeLessThan(1.1);
+    expect(s.grounded).toBe(true); // touche tenue : pas de deuxième saut
+    expect(s.y).toBeCloseTo(0.11, 3);
+  });
+  it('saute sur une table et y reste ; monte seul une marche de 12 cm', () => {
+    const table = buildColliders([[0, 0.36, -1, 0.5, 0.36, 0.4]]); // table de 72 cm, de z = -1,4 à -0,6
+    const p = PC({ collide: table.resolve });
+    // Course d'élan, saut devant la table, puis on lâche tout.
+    let s = run(sol(), C({ climb: 1 }), 0.25, p);
+    s = run(s, (t) => C({ climb: 1, flap: t < 0.05 }), 0.9, p);
+    s = run(s, C(), 1, p);
+    expect(s.y).toBeCloseTo(0.72 + 0.11, 2);
+    const marche = buildColliders([[0, 0.06, -1.75, 1, 0.06, 1.25]]); // marche de 12 cm à partir de z = -0,5
+    const m = run(sol(), C({ climb: 1 }), 1.5, PC({ collide: marche.resolve }));
+    expect(m.y).toBeCloseTo(0.12 + 0.11, 2);
+    expect(m.z).toBeLessThan(-0.6);
+  });
+  it('s’arrête au bord de l’eau', () => {
+    const s = run(sol(), C({ climb: 1 }), 3, PC({ wet: (_x, z) => z < -1 }));
+    expect(s.z).toBeGreaterThan(-1.05);
+  });
+});

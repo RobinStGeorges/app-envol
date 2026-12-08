@@ -24,7 +24,7 @@
   const decor = $derived(decorById(settings.decor));
   // svelte-ignore state_referenced_locally
   let cursor = $state(Math.max(0, BIRDS.findIndex((b) => b.id === settings.bird)));
-  const cards: HTMLButtonElement[] = [];
+  const cards = $state<HTMLButtonElement[]>([]);
 
   const set = (patch: Partial<Settings>) => onchange({ ...settings, ...patch });
   const envergure = (m: number) => (m < 1 ? `${Math.round(m * 100)} cm` : `${m.toFixed(2).replace('.', ',')} m`);
@@ -80,8 +80,8 @@
   </div>
 
   <div class="title">
-    <h1>Choisis ton oiseau</h1>
-    <p class="fc-muted">Touche un oiseau pour décoller</p>
+    <h1>Choisis ton animal</h1>
+    <p class="fc-muted">Touche un animal pour partir</p>
   </div>
 
   {#if !phone}
@@ -101,7 +101,7 @@
         class="card"
         class:cursor={padConnected && cursor === i}
         aria-current={settings.bird === b.id}
-        aria-label="{b.name}, envergure {envergure(b.wingspan)}. Décoller"
+        aria-label={b.walker ? `${b.name}, marche, court et saute. Partir` : `${b.name}, envergure ${envergure(b.wingspan)}. Décoller`}
         onclick={() => choose(i)}
         onfocus={() => (cursor = i)}
       >
@@ -113,11 +113,11 @@
           {/if}
         </span>
         <span class="name">{b.name}</span>
-        <span class="meta fc-muted">{envergure(b.wingspan)}{b.canHover ? ' · vol sur place' : ''}</span>
+        <span class="meta fc-muted">{b.walker ? 'marche, court, saute' : envergure(b.wingspan) + (b.canHover ? ' · vol sur place' : '')}</span>
       </button>
     {/each}
   </div>
-  {#if padConnected}<p class="fc-muted small center">Manette : croix pour choisir, A pour décoller, B pour revenir</p>{/if}
+  {#if padConnected}<p class="fc-muted small center">Manette : croix pour choisir, A pour partir, B pour revenir</p>{/if}
 </div>
 
 <style>

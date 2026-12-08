@@ -6,10 +6,11 @@
 //   hover    sur place (colibri, touche Maj maintenue) : on tourne sur soi, on monte ou descend à la verticale
 //   landing  « se poser » (touche Ctrl) : l'oiseau ralentit et descend jusqu'à la surface en dessous
 //   perched  posé : il avance (ou recule) en sautillant, tourne sur place ; battre des ailes ou Ctrl = s'envoler
+//   walk     animal terrestre (chat) : marche, court (Maj), saute (Espace), monte les marches basses
 import type { Controls } from '../lib/controls';
 import type { Collision, Vec3 } from './colliders';
 
-export type FlightMode = 'fly' | 'hover' | 'landing' | 'perched';
+export type FlightMode = 'fly' | 'hover' | 'landing' | 'perched' | 'walk';
 
 export interface FlightState {
   x: number;
@@ -32,6 +33,8 @@ export interface FlightState {
   vy: number;
   /** État de la touche « se poser » à l'image précédente (pour ne réagir qu'à l'appui). */
   landHeld: boolean;
+  /** Animal terrestre : touche « sauter » tenue à l'image précédente. */
+  jumpHeld?: boolean;
 }
 
 export interface FlightParams {
@@ -53,7 +56,14 @@ export interface FlightParams {
   wingspan?: number;
   /** Vitesse de battement relative (colibri : très rapide). */
   flapRate?: number;
+  /** Animal terrestre (chat) : marche au sol ; `cruise` = vitesse de marche. */
+  walker?: boolean;
+  /** Zones interdites au marcheur (eau). */
+  wet?: (x: number, z: number) => boolean;
 }
+
+/** Chat : vitesse de course (× la marche), hauteur de saut (m), hauteur de marche franchie sans sauter (m). */
+export const WALK = { run: 4.2, back: 0.45, jump: 1.0, runJump: 1.2, stepUp: 0.13, strideWalk: 0.34, strideRun: 0.8 };
 
 export const MAX_PITCH = 0.9; // ~50°
 const PITCH_RATE = 1.6;
@@ -157,6 +167,7 @@ export function step(
   groundAt: (x: number, z: number) => number = () => 0,
 ): FlightState {
   dt = Math.min(Math.max(dt, 0), 0.05); // évite les sauts si l'onglet a été mis en pause
+  if (p.walker) return stepWalk(s, c, dt, p, groundAt);
   const { mode, takeoff } = nextMode(s, c, p);
   let st: FlightState = { ...s, mode, landHeld: !!c.land };
   if (takeoff) {
@@ -263,4 +274,51 @@ function stepPerched(s: FlightState, c: Controls, dt: number, p: FlightParams, g
   // Petite bascule du corps pendant le saut.
   const pitch = r.grounded ? 0 : Math.max(-0.25, Math.min(0.25, vy * 0.08));
   return { ...s, ...r, yaw, pitch, roll: 0, speed, vy, flapPhase: 0 };
+}
+
+const TAU = Math.PI * 2;
+
+/**
+ * Animal terrestre : avancer (haut) à la vitesse de marche, Maj = courir, bas = reculer lentement,
+ * gauche/droite = tourner, sauter (bouton « battre des ailes ») uniquement depuis le sol.
+ * Monte tout seul les marches basses (escaliers) ; pour une table ou un meuble, il faut sauter.
+ */
+function stepWalk(s: FlightState, c: Controls, dt: number, p: FlightParams, groundAt: (x: number, z: number) => number): FlightState {
+  const runSpeed = p.cruise * WALK.run;
+  const fwd = clamp1(c.climb);
+  const running = !!c.hover && fwd > 0.1;
+  const target = fwd > 0 ? fwd * (running ? runSpeed : p.cruise) : fwd * p.cruise * WALK.back;
+  // Au sol l'allure change vite ; en l'air on garde l'élan du saut.
+  let speed = lerp(s.speed, target, dt * (s.grounded ? 5 : 0.4));
+  // Virage : serré au pas, plus large au galop ; retour doux vers le centre du monde.
+  const pull = boundaryTurn(s, p.worldRadius, p.centerX, p.centerZ);
+  const turn = clamp1(-pull + clamp1(c.turn) * (1 - Math.abs(pull)));
+  const fast = Math.min(1, Math.abs(speed) / runSpeed);
+  const yaw = wrapAngle(s.yaw - turn * p.agility * (1 - 0.5 * fast) * dt);
+  // Saut : à l'appui, seulement si les pattes touchent une surface.
+  let vy = s.vy;
+  const jumpPressed = c.flap && !s.jumpHeld;
+  if (jumpPressed && s.grounded && vy <= 0.01) vy = Math.sqrt(2 * G * (running ? WALK.runJump : WALK.jump));
+  vy -= G * dt;
+  const dx = -Math.sin(yaw) * speed * dt;
+  const dz = -Math.cos(yaw) * speed * dt;
+  // L'eau : le chat s'arrête au bord.
+  const blocked = !!p.wet && p.wet(s.x + dx, s.z + dz) && !p.wet(s.x, s.z);
+  let r = blocked ? settle(s.x, s.y + vy * dt, s.z, p, groundAt) : settle(s.x + dx, s.y + vy * dt, s.z + dz, p, groundAt);
+  if (blocked) speed *= 0.5;
+  // Marche d'escalier : bloqué au sol par un obstacle bas → on essaie un peu plus haut.
+  const moved = Math.hypot(r.x - s.x, r.z - s.z);
+  const wanted = Math.hypot(dx, dz);
+  if (!blocked && s.grounded && wanted > 1e-4 && moved < wanted * 0.5) {
+    const up = settle(s.x + dx, s.y + WALK.stepUp, s.z + dz, p, groundAt);
+    if (Math.hypot(up.x - s.x, up.z - s.z) > wanted * 0.8 && up.y <= s.y + WALK.stepUp + 1e-6) r = { ...up, grounded: true };
+  }
+  if (r.grounded && vy <= 0) vy = 0;
+  if (r.y >= p.ceiling - 1e-6 && vy > 0) vy = 0;
+  // Allure : la phase des pattes avance avec la distance parcourue (foulée plus longue au galop).
+  const stride = Math.abs(speed) > p.cruise * 1.5 ? WALK.strideRun : WALK.strideWalk;
+  const flapPhase = (((s.flapPhase + (speed / stride) * TAU * dt) % TAU) + TAU) % TAU;
+  const pitch = r.grounded ? lerp(s.pitch, 0, dt * 10) : Math.max(-0.35, Math.min(0.35, vy * 0.07));
+  const roll = lerp(s.roll, -turn * 0.12 * fast, dt * 6);
+  return { ...s, ...r, yaw, pitch, roll, speed, vy, flapPhase, mode: 'walk', jumpHeld: !!c.flap, landHeld: !!c.land };
 }

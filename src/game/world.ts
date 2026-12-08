@@ -35,6 +35,8 @@ export interface WorldInfo {
   /** Maillages du sol et de l'eau, pour que le mode réaliste change leurs matériaux. */
   ground: THREE.Mesh[];
   water: THREE.Mesh | null;
+  /** Sol sous l'eau (un chat ne s'y aventure pas). */
+  wet?: (x: number, z: number) => boolean;
   /** Zones où ne pas faire pousser d'herbe (maison, rue…). */
   noGrass?: (x: number, z: number) => boolean;
   dispose: () => void;
@@ -171,6 +173,7 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
     ground: [ground],
     water,
     noGrass: d.water ? (x, z) => heightAt(x, z, d) < 0.25 : undefined,
+    wet: d.water ? (x, z) => heightAt(x, z, d) < -0.03 : undefined,
     dispose: () => {
       for (const x of disposables) x.dispose();
       scene.clear();

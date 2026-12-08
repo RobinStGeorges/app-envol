@@ -25,6 +25,17 @@ individuelles en géométrie 3D, ailes articulées sur squelette, plumage par co
     LOD=mobile python build_colibri.py    # → out/colibri_mobile.blend  (~16 000 triangles)
     SCALE=0.56 python render.py out/colibri_pc.blend out/rendus_colibri   # caméra rapprochée (oiseau plus petit)
 
+## Chat tigré gris
+
+- `build_chat.py` : tronc, queue et cou en une peau continue (modificateur Skin + subdivision), une peau par
+  patte partant de l'intérieur du corps, tête sculptée (museau, coussinets, joues, menton), oreilles en cornet,
+  yeux à pupille fendue, truffe, moustaches ; pelage tigré (rayures maquereau, « M » sur le front, anneaux de
+  queue, bracelets) dans les couleurs de sommets, alpha = longueur du poil ; 26 os, poids automatiques
+- `render_chat.py` : rendus de vérification (sans fourrure, elle est ajoutée par le jeu)
+
+    LOD=pc python build_chat.py && python export.py out/chat_pc.blend out/chat_pc.glb
+    LOD=mobile python build_chat.py && python export.py out/chat_mobile.blend out/chat_mobile.glb
+
 Pour une nouvelle espèce : copier `mesange.py` (couleurs, motifs, silhouette, longueurs de plumes) et adapter
 `build_mesange.py` (nombre et longueur des rémiges, forme de queue, bec, pattes).
 

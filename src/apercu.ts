@@ -24,15 +24,26 @@ scene.add(new THREE.HemisphereLight('#ffffff', '#7a8a6a', 0.5));
 
 async function main() {
   let bird: BirdModel = buildBird(spec);
-  if (spec.model) {
+  if (spec.walker) {
+    const { loadGltfChat } = await import('./game/gltfChat');
+    bird.dispose();
+    bird = await loadGltfChat(spec, `${import.meta.env.BASE_URL}oiseaux/${spec.model}-pc.glb`, { radius: 0.11, detail: 'pc' });
+    // En marche, une patte levée ; vu de trois quarts.
+    const phase = parseFloat(params.get('phase') ?? '1.1');
+    const speed = parseFloat(params.get('vitesse') ?? String(spec.speed));
+    const sol = params.get('saut') === null;
+    for (let i = 0; i < 40; i++) bird.animate({ mode: 'walk', flapPhase: phase, grounded: sol, speed, vy: parseFloat(params.get('saut') ?? '0') }, false);
+  } else if (spec.model) {
     const { loadGltfBird } = await import('./game/gltfBird');
     bird.dispose();
     bird = await loadGltfBird(spec, `${import.meta.env.BASE_URL}oiseaux/${spec.model}-pc.glb`);
   }
   // Plané, ailes ouvertes, légèrement incliné vers la caméra.
-  bird.animate({ mode: 'fly', flapPhase: 1.2, grounded: false }, false);
+  if (!spec.walker) bird.animate({ mode: 'fly', flapPhase: 1.2, grounded: false }, false);
   bird.root.rotation.order = 'YXZ';
-  bird.root.rotation.set(-0.12, Math.PI + 0.62, 0.12);
+  bird.root.rotation.set(spec.walker ? 0 : -0.12, Math.PI + (spec.walker ? 0.75 : 0.62), spec.walker ? 0 : 0.12);
+  const angle = params.get('angle');
+  if (angle) bird.root.rotation.y = Math.PI + parseFloat(angle);
   scene.add(bird.root);
   bird.root.updateMatrixWorld(true);
   // Cadrage : la boîte englobante remplit l'image.
@@ -43,7 +54,7 @@ async function main() {
   const h = canvas.clientHeight;
   renderer.setSize(w, h, false);
   const camera = new THREE.PerspectiveCamera(28, w / h, 0.001, 100);
-  const dir = new THREE.Vector3(0.25, 0.42, 1).normalize();
+  const dir = new THREE.Vector3(0.25, spec.walker ? 0.3 : 0.42, 1).normalize();
   const r = Math.max(size.x, size.y, size.z) * 0.5;
   // Distance pour que la sphère englobante tienne en largeur comme en hauteur (avec une petite marge).
   const half = THREE.MathUtils.degToRad(28 / 2);

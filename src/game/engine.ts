@@ -66,7 +66,10 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const renderer = new THREE.WebGLRenderer({ canvas: o.canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
-  const base = cameraFor(o.bird.wingspan);
+  // Chat : caméra cadrée sur un animal bas et compact (comme un oiseau de ~20 cm), collisions à sa vraie taille.
+  const base = o.bird.walker
+    ? { ...cameraFor(o.bird.wingspan * 0.4), radius: cameraFor(o.bird.wingspan).radius, up: 0.2 }
+    : cameraFor(o.bird.wingspan);
   const cam = { ...base };
   const applyCamera = (c: { fov: number; distance: number } = { fov: 0, distance: 1 }) => {
     cam.back = base.back * c.distance;
@@ -76,8 +79,16 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   applyCamera(o.camera);
   const camera = new THREE.PerspectiveCamera(cam.fov, 1, cam.near, 2000);
   // Oiseau : modèle détaillé (Blender) s'il existe, sinon oiseau construit en code.
-  let bird: BirdModel = buildBird(o.bird);
-  if (o.bird.model) {
+  let bird: BirdModel;
+  if (o.bird.walker) {
+    // Animal terrestre (chat) : modèle Blender + fourrure en coques, pas d'oiseau de secours.
+    const { loadGltfChat } = await import('./gltfChat');
+    bird = await loadGltfChat(o.bird, `${import.meta.env.BASE_URL}oiseaux/${o.bird.model}-${o.detail ?? 'pc'}.glb`, {
+      radius: cam.radius,
+      detail: o.detail ?? 'pc',
+    });
+  } else bird = buildBird(o.bird);
+  if (o.bird.model && !o.bird.walker) {
     try {
       const { loadGltfBird } = await import('./gltfBird');
       const url = `${import.meta.env.BASE_URL}oiseaux/${o.bird.model}-${o.detail ?? 'pc'}.glb`;
@@ -121,6 +132,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     canHover: !!o.bird.canHover,
     wingspan: o.bird.wingspan,
     flapRate: o.bird.flapRate ?? 1,
+    walker: !!o.bird.walker,
+    wet: world.wet,
   };
   const sp = world.spawn;
   let state: FlightState = {
@@ -131,6 +144,10 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     y: groundAt(sp.x, sp.z) + (sp.above || cam.spawnAbove),
     speed: params.cruise,
   };
+  if (o.bird.walker) {
+    // Le chat part au sol, à l'arrêt (il tombe d'abord doucement si le point de départ est en hauteur).
+    state = { ...state, y: groundAt(sp.x, sp.z) + cam.radius + 0.05, speed: 0, mode: 'walk', grounded: false };
+  }
 
   // Caméra : derrière et un peu au-dessus, avec un léger retard pour la sensation de vitesse.
   const camPos = new THREE.Vector3(); // décalage caméra par rapport à l'oiseau

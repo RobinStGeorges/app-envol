@@ -56,6 +56,8 @@ export interface BirdSpec {
   flapRate?: number;
   /** Modèle détaillé réalisé dans Blender (public/oiseaux/<nom>-pc.glb et <nom>-mobile.glb). */
   model?: string;
+  /** Animal terrestre (chat) : marche, court, saute ; `wingspan` est alors sa taille (longueur du corps, m). */
+  walker?: boolean;
 }
 
 export interface DecorSpec {
@@ -98,6 +100,16 @@ export const BIRDS: readonly BirdSpec[] = [
   { id: 'hulotte', name: 'Chouette hulotte', colors: { back: '#7f5f45', belly: '#cfb08c', wings: '#6e5139', beak: '#d8c79a', head: '#7f5f45', face: '#c9ab88', primaries: '#5a4230', wingBar: '#b89a78', legs: '#c9b79a' }, wingspan: 0.95, speed: 6, agility: 1.9, shape: { head: 1.5, disc: true, hooked: true, tail: 0.8 } },
   { id: 'buse', name: 'Buse variable', colors: { back: '#5f4128', belly: '#eadfca', wings: '#5a3d25', beak: '#3a3a3a', head: '#6b4a2e', chest: '#7a5636', primaries: '#2e2219', tail: '#8a6a4a', legs: '#e3b938' }, wingspan: 1.2, speed: 10, agility: 1.5, shape: { wing: 1.15, fingers: true, hooked: true } },
   { id: 'gypaete', name: 'Gypaète barbu', colors: { back: '#3a3d42', belly: '#d98a4a', wings: '#2c2f34', beak: '#8f8a80', head: '#ead9b8', face: '#ead9b8', mask: '#111111', chest: '#d98a4a', primaries: '#1e2024', tail: '#2c2f34', legs: '#8a8a88' }, wingspan: 2.7, speed: 13, agility: 1.1, shape: { wing: 1.35, tail: 1.7, fingers: true, hooked: true } },
+  {
+    id: 'chat',
+    model: 'chat',
+    name: 'Chat tigré',
+    colors: { back: '#7f7c77', belly: '#d0cabe', wings: '#34312e', beak: '#a8716f', legs: '#a8a49c' },
+    wingspan: 0.5,
+    speed: 0.9, // marche ; course ×4,2
+    agility: 2.8,
+    walker: true,
+  },
 ];
 
 export const DECORS: readonly DecorSpec[] = [

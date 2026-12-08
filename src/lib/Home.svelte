@@ -20,7 +20,7 @@
   let broken = $state<Record<string, boolean>>({});
   // svelte-ignore state_referenced_locally
   let cursor = $state(Math.max(0, DECORS.findIndex((d) => d.id === settings.decor)));
-  const cards: HTMLButtonElement[] = [];
+  const cards = $state<HTMLButtonElement[]>([]);
 
   const set = (patch: Partial<Settings>) => onchange({ ...settings, ...patch });
   function choose(i: number) {
@@ -116,6 +116,7 @@
         <p><strong>Manette Xbox</strong> : stick gauche pour diriger, A ou gâchette droite pour battre des ailes, bouton Menu pour la pause. Dans les menus : croix pour choisir, A pour valider, B pour revenir.</p>
         <p><strong>Clavier</strong> : flèches ou ZQSD, Espace pour battre des ailes, Échap pour la pause.</p>
         <p><strong>Téléphone</strong> : glisse le pouce gauche pour diriger, bouton 🪽 à droite pour battre des ailes.</p>
+        <p><strong>Chat</strong> : haut pour marcher, Maj (LB, ou 🏃 sur téléphone) pour courir, Espace (A, ou 🐾) pour sauter. Il monte seul les marches ; pour une table, il faut sauter.</p>
         <p>En vol, menu pause → « Paramètres » : touches du clavier et de la manette, champ de vision et distance de la caméra.</p>
       </div>
     </div>

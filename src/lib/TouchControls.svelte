@@ -6,6 +6,7 @@
   let {
     invertY = false,
     canHover = false,
+    walker = false,
     perched = false,
     onstick,
     onflap,
@@ -14,6 +15,8 @@
   }: {
     invertY?: boolean;
     canHover?: boolean;
+    /** Chat : bouton « sauter » à la place de « battre des ailes », « courir » (maintenir), pas de « se poser ». */
+    walker?: boolean;
     perched?: boolean;
     onstick: (c: Controls) => void;
     onflap: (on: boolean) => void;
@@ -62,7 +65,7 @@
 <div
   class="stick-zone"
   role="application"
-  aria-label="Joystick : glisser pour diriger l'oiseau"
+  aria-label={walker ? "Joystick : glisser pour diriger le chat" : "Joystick : glisser pour diriger l'oiseau"}
   onpointerdown={down}
   onpointermove={move}
   onpointerup={up}
@@ -80,7 +83,7 @@
 <button
   class="flap"
   class:on={flapping}
-  aria-label="Battre des ailes"
+  aria-label={walker ? 'Sauter' : 'Battre des ailes'}
   onpointerdown={(e) => {
     e.preventDefault();
     flap(true);
@@ -90,10 +93,11 @@
   onpointerleave={() => flap(false)}
   oncontextmenu={(e) => e.preventDefault()}
 >
-  🪽
+  {walker ? '🐾' : '🪽'}
 </button>
 
 <div class="extra">
+  {#if !walker}
   <button
     class="small-btn"
     aria-label={perched ? 'Repartir' : 'Se poser'}
@@ -108,11 +112,12 @@
   >
     {perched ? '⬆️' : '⬇️'}
   </button>
-  {#if canHover}
+  {/if}
+  {#if canHover || walker}
     <button
       class="small-btn"
       class:on={hovering}
-      aria-label="Sur place (maintenir)"
+      aria-label={walker ? 'Courir (maintenir)' : 'Sur place (maintenir)'}
       onpointerdown={(e) => {
         e.preventDefault();
         hovering = true;
@@ -123,7 +128,7 @@
       onpointerleave={() => ((hovering = false), onhover?.(false))}
       oncontextmenu={(e) => e.preventDefault()}
     >
-      ⏸️
+      {walker ? '🏃' : '⏸️'}
     </button>
   {/if}
 </div>

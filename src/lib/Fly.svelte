@@ -62,6 +62,7 @@
     return k ? keyLabel(k) : '—';
   };
   const hint = $derived.by(() => {
+    if (bird.walker) return walkHint ? (coarse && !padConnected ? 'Glisse pour marcher · 🏃 courir · 🐾 sauter' : `${keyFor('up')} marcher · ${keyFor('hover')} courir · ${keyFor('flap')} sauter`) : '';
     if (coarse && !padConnected) {
       if (mode === 'perched') return 'Posé · glisse vers le haut pour sautiller · 🪽 ou ⬆️ pour repartir';
       if (mode === 'hover') return 'Sur place · haut/bas pour monter ou descendre · gauche/droite pour pivoter';
@@ -73,6 +74,9 @@
     return '';
   });
   let slowCount = 0;
+  // Chat : rappel des commandes les premières secondes.
+  let walkHint = $state(true);
+  setTimeout(() => (walkHint = false), 9000);
 
   let canvas: HTMLCanvasElement;
   let engine = $state.raw<Engine | null>(null);
@@ -96,7 +100,7 @@
   let brakeHintShown = false;
   function readControls(): Controls {
     const c = hub.read();
-    if (c.hover && !lastHover && !bird.canHover && !brakeHintShown) {
+    if (c.hover && !lastHover && !bird.canHover && !bird.walker && !brakeHintShown) {
       brakeHintShown = true;
       showToast(`${keyFor('hover')} : freiner (seul le colibri sait faire du sur place)`);
     }
@@ -220,13 +224,14 @@
     </div>
 
     {#if loading}
-      <div class="overlay"><p class="loading">{decor.model ? 'Chargement de la maison…' : realistic ? 'Préparation du décor réaliste…' : 'Préparation du vol…'}</p></div>
+      <div class="overlay"><p class="loading">{decor.model ? 'Chargement de la maison…' : realistic ? 'Préparation du décor réaliste…' : bird.walker ? 'Le chat arrive…' : 'Préparation du vol…'}</p></div>
     {/if}
 
     {#if coarse}
       <TouchControls
         invertY={settings.invertY}
         canHover={!!bird.canHover}
+        walker={!!bird.walker}
         perched={mode === 'perched'}
         onstick={(c) => hub.setTouch(c)}
         onflap={(on) => hub.setTouchFlap(on)}
