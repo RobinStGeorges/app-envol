@@ -13,6 +13,18 @@ individuelles en géométrie 3D, ailes articulées sur squelette, plumage par co
 - `textures.py` : textures de plumes procédurales (rachis, barbes, fentes, duvet, normales, rugosité)
 - `mesange.py` : tout ce qui est propre à l'espèce (couleurs, styles de plumes, silhouette, motifs de la tête)
 
+## Colibri à gorge rubis (mâle)
+
+- `colibri.py` : couleurs (vert émeraude, gorgerin rubis, menton noir, collier blanc), silhouette, motifs
+- `build_colibri.py` : même méthode, anatomie du colibri — bras court et main très longue (10 primaires étroites,
+  la plus externe la plus longue), 6 secondaires courtes, alule minuscule, long bec droit, grands yeux, pattes
+  minuscules, queue fourchue de 10 rectrices pointues ; plumes du gorgerin en « écailles » ; plumes à couleur
+  structurelle dans un matériau à part « Plumes irisées » (film mince dans Cycles, iridescence dans le jeu)
+
+    LOD=pc python build_colibri.py        # → out/colibri_pc.blend      (~64 000 triangles, ~2 700 plumes de contour)
+    LOD=mobile python build_colibri.py    # → out/colibri_mobile.blend  (~16 000 triangles)
+    SCALE=0.56 python render.py out/colibri_pc.blend out/rendus_colibri   # caméra rapprochée (oiseau plus petit)
+
 Pour une nouvelle espèce : copier `mesange.py` (couleurs, motifs, silhouette, longueurs de plumes) et adapter
 `build_mesange.py` (nombre et longueur des rémiges, forme de queue, bec, pattes).
 

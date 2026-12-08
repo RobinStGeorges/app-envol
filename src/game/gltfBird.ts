@@ -35,6 +35,33 @@ function rotate(o: Os, rots: [THREE.Vector3, number][]) {
   o.bone.quaternion.copy(o.parentRestInv).multiply(q).multiply(o.parentRest).multiply(o.rest);
 }
 
+/**
+ * Plumes à couleur structurelle (gorgerin et dos du colibri) : le matériau « Plumes irisées » exporté par Blender
+ * devient un matériau physique avec iridescence (film mince) : la teinte et l'éclat changent avec l'angle de vue.
+ */
+function irise(src: THREE.MeshStandardMaterial): THREE.MeshPhysicalMaterial {
+  const m = new THREE.MeshPhysicalMaterial({
+    name: src.name,
+    color: src.color,
+    map: src.map,
+    normalMap: src.normalMap,
+    normalScale: src.normalScale,
+    roughnessMap: src.roughnessMap,
+    roughness: src.roughness,
+    metalness: 0,
+    vertexColors: src.vertexColors,
+    alphaTest: src.alphaTest,
+    side: src.side,
+    iridescence: 1,
+    iridescenceIOR: 1.45,
+    iridescenceThicknessMinimum: 280,
+    iridescenceThicknessMaximum: 520,
+    specularIntensity: 0.9,
+  });
+  src.dispose();
+  return m;
+}
+
 export async function loadGltfBird(b: BirdSpec, url: string): Promise<BirdModel> {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
@@ -47,6 +74,7 @@ export async function loadGltfBird(b: BirdSpec, url: string): Promise<BirdModel>
     const m = obj as THREE.Mesh;
     if (!m.isMesh) return;
     disposables.push(m.geometry);
+    if (!Array.isArray(m.material) && norm(m.material.name).includes('iris')) m.material = irise(m.material as THREE.MeshStandardMaterial);
     for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
       disposables.push(mat);
       const sm = mat as THREE.MeshStandardMaterial;
@@ -115,11 +143,17 @@ export async function loadGltfBird(b: BirdSpec, url: string): Promise<BirdModel>
       let wrist = 0;
       let elbow = 0;
       let lag = 0;
+      let sweep = 0;
       if (perched) {
         // Os au repos : c'est la clé de forme qui replie l'aile.
       } else if (s.mode === 'landing') {
         lift = 0.5 + Math.sin(ph) * 0.55;
         wrist = 0.15 + Math.max(0, Math.cos(ph)) * 0.35;
+      } else if (s.mode === 'hover' && b.canHover) {
+        // Vol stationnaire du colibri : l'aile balaie d'avant en arrière à l'horizontale (en « 8 »),
+        // pas de haut en bas ; le corps est redressé par la physique du vol.
+        sweep = Math.sin(ph) * 0.95;
+        lift = 0.25 + Math.cos(ph * 2) * 0.12;
       } else if (s.mode === 'hover') {
         lift = Math.sin(ph * 2) * 0.3 + 0.2;
         wrist = 0.1;
@@ -133,7 +167,7 @@ export async function loadGltfBird(b: BirdSpec, url: string): Promise<BirdModel>
       }
       const open = 1 - fold; // pendant le repli, le mouvement des os s'efface
       for (const a of ailes) {
-        if (a.humerus) rotate(a.humerus, [[AXE_AVANT, a.s * lift * open]]);
+        if (a.humerus) rotate(a.humerus, [[AXE_HAUT, -a.s * sweep * open], [AXE_AVANT, a.s * lift * open]]);
         if (a.avantbras) rotate(a.avantbras, [[AXE_HAUT, -a.s * elbow * open]]);
         if (a.main) rotate(a.main, [[AXE_HAUT, -a.s * wrist * open], [AXE_AVANT, a.s * lag * open]]);
         // Pattes : rentrées vers l'arrière en vol.

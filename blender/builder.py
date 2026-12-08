@@ -129,7 +129,7 @@ class MeshBuilder:
 # =============================================================================================
 # Matériaux
 
-def mat_plumes(name, atlas, normal, rough):
+def mat_plumes(name, atlas, normal, rough, irise=False):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -166,6 +166,18 @@ def mat_plumes(name, atlas, normal, rough):
     bsdf.inputs['Sheen Weight'].default_value = 0.06
     bsdf.inputs['Sheen Roughness'].default_value = 0.45
     bsdf.inputs['Specular IOR Level'].default_value = 0.12
+    if irise:
+        # Plumes à couleur structurelle (colibri) : reflet plus net et film mince (iridescence).
+        # Le jeu reconnaît ces matériaux à leur nom (« irisé ») et leur applique l'iridescence de Three.js.
+        mr = nt.nodes.new('ShaderNodeMath')
+        mr.operation = 'MULTIPLY'
+        mr.inputs[1].default_value = 0.55
+        nt.links.new(rt.outputs['Color'], mr.inputs[0])
+        nt.links.new(mr.outputs[0], bsdf.inputs['Roughness'])
+        bsdf.inputs['Specular IOR Level'].default_value = 0.55
+        bsdf.inputs['Thin Film Thickness'].default_value = 420
+        bsdf.inputs['Thin Film IOR'].default_value = 1.45
+        bsdf.inputs['Sheen Weight'].default_value = 0.0
     m.surface_render_method = 'DITHERED'
     m.use_backface_culling = False
     return m
@@ -284,7 +296,7 @@ def place(verts, rot, origin):
 # =============================================================================================
 # Corps : loft le long d'une colonne courbe
 
-def body_mesh(profil, rings=40, sections=72, couleur=None, coll=None, material=None, subdiv=2):
+def body_mesh(profil, rings=40, sections=72, couleur=None, coll=None, material=None, subdiv=2, relief=0.03):
     pts = []
     for i in range(sections + 1):
         t = i / sections
@@ -333,10 +345,10 @@ def body_mesh(profil, rings=40, sections=72, couleur=None, coll=None, material=N
     sub.levels = sub.render_levels = subdiv
     # Légers reliefs organiques.
     tex = bpy.data.textures.new('relief_corps', 'CLOUDS')
-    tex.noise_scale = 0.5
+    tex.noise_scale = 0.5 * relief / 0.03
     disp = obj.modifiers.new('Relief', 'DISPLACE')
     disp.texture = tex
-    disp.strength = 0.03
+    disp.strength = relief
     disp.mid_level = 0.5
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
@@ -359,7 +371,7 @@ def body_mesh(profil, rings=40, sections=72, couleur=None, coll=None, material=N
     return obj
 
 
-def sample_surface(obj, spacing_fn, seed=3, exclude=None):
+def sample_surface(obj, spacing_fn, seed=3, exclude=None, density=0.006):
     """Points répartis sur la surface (tirage pondéré par l'aire puis élagage de Poisson)."""
     rnd = random.Random(seed)
     me = obj.data
@@ -373,7 +385,7 @@ def sample_surface(obj, spacing_fn, seed=3, exclude=None):
     cum = np.cumsum(areas)
     total = cum[-1]
     cands = []
-    n = int(total / 0.006)  # très dense, élagué ensuite
+    n = int(total / density)  # très dense, élagué ensuite
     for _ in range(n):
         i = int(np.searchsorted(cum, rnd.random() * total))
         a, b, c, nrm = tris[min(i, len(tris) - 1)]

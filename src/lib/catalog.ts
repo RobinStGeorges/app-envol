@@ -81,6 +81,7 @@ export interface DecorSpec {
 export const BIRDS: readonly BirdSpec[] = [
   {
     id: 'colibri',
+    model: 'colibri',
     name: 'Colibri',
     colors: { back: '#2f9a5e', belly: '#e9e6dc', wings: '#3b4440', beak: '#1b1b1b', head: '#2f9a5e', throat: '#c8102e', chest: '#f2efe6', primaries: '#2c302e', tail: '#2a5e45', legs: '#2a2a2a' },
     wingspan: 0.11,

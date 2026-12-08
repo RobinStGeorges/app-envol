@@ -71,13 +71,17 @@ describe('graphismes réalistes', () => {
 import { existsSync, statSync } from 'node:fs';
 
 describe('oiseaux modélisés dans Blender', () => {
-  it('la mésange a ses deux niveaux de détail, légers', () => {
-    const m = BIRDS.find((b) => b.id === 'mesange');
-    expect(m?.model).toBe('mesange');
-    for (const [lod, max] of [['pc', 1.5e6], ['mobile', 0.5e6]] as const) {
-      const f = `public/oiseaux/mesange-${lod}.glb`;
-      expect(existsSync(f)).toBe(true);
-      expect(statSync(f).size).toBeLessThan(max);
+  it('la mésange et le colibri sont modélisés', () => {
+    expect(BIRDS.find((b) => b.id === 'mesange')?.model).toBe('mesange');
+    expect(BIRDS.find((b) => b.id === 'colibri')?.model).toBe('colibri');
+  });
+  it('chaque oiseau modélisé a ses deux niveaux de détail, légers', () => {
+    for (const b of BIRDS.filter((x) => x.model)) {
+      for (const [lod, max] of [['pc', 1.5e6], ['mobile', 0.5e6]] as const) {
+        const f = `public/oiseaux/${b.model}-${lod}.glb`;
+        expect(existsSync(f), f).toBe(true);
+        expect(statSync(f).size).toBeLessThan(max);
+      }
     }
   });
 });

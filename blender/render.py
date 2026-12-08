@@ -114,6 +114,8 @@ VIEWS = {
 }
 for v in views:
     folded, pos, tgt, lens = VIEWS[v]
+    k = float(os.environ.get('SCALE', 1))  # oiseau plus petit : on rapproche la caméra
+    pos, tgt = tuple(c * k for c in pos), tuple(c * k for c in tgt)
     set_pose(folded)
     look(pos, tgt, lens)
     sc.render.filepath = os.path.join(outdir, f'{v}.png')
