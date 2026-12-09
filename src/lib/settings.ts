@@ -23,6 +23,14 @@ export interface Settings {
   audio: AudioSettings;
   /** Vitesses de vol : croisière (× la vitesse naturelle de l'oiseau) et maximum (× la croisière). */
   speed: SpeedSettings;
+  /** Monde vivant : cycle jour/nuit, météo changeante, animaux sauvages (oiseaux et autres). */
+  monde: MondeSettings;
+}
+
+export interface MondeSettings {
+  cycle: boolean;
+  meteo: boolean;
+  faune: boolean;
 }
 
 export interface SpeedSettings {
@@ -62,6 +70,7 @@ export const DEFAULTS: Settings = {
   camera: { fov: 0, distance: 1.6, height: 12 },
   audio: { music: 0.5, nature: 0.8 },
   speed: { cruise: 1, max: 2.2 },
+  monde: { cycle: true, meteo: true, faune: true },
 };
 
 /** Faut-il activer les graphismes réalistes ? Jamais sur téléphone (trop lourd). */
@@ -93,7 +102,14 @@ export function parseSettings(raw: unknown): Settings {
     camera: parseCamera(o.camera),
     audio: parseAudio(o.audio),
     speed: parseSpeed(o.speed),
+    monde: parseMonde(o.monde),
   };
+}
+
+export function parseMonde(raw: unknown): MondeSettings {
+  const m = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const b = (k: keyof MondeSettings) => (typeof m[k] === 'boolean' ? (m[k] as boolean) : DEFAULTS.monde[k]);
+  return { cycle: b('cycle'), meteo: b('meteo'), faune: b('faune') };
 }
 
 export function parseSpeed(raw: unknown): SpeedSettings {

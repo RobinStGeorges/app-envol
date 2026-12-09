@@ -47,6 +47,7 @@
       oncamera={(c) => update({ ...settings, camera: c })}
       onaudio={(a) => update({ ...settings, audio: a })}
       onspeed={(v) => update({ ...settings, speed: v })}
+      onmonde={(m) => update({ ...settings, monde: m })}
     />
     {:catch}
       <div class="page"><p class="fc-error">Le jeu n'a pas pu se charger. Vérifie la connexion puis réessaie.</p>

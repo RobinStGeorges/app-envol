@@ -7,6 +7,10 @@ import type { Controls } from '../lib/controls';
 import { buildBird, type BirdModel } from './bird';
 import { initialState, step, type FlightState } from './flight';
 import { buildWorld, type WorldInfo } from './world';
+import { buildThermalVisuals, liftAt, thermalsFor } from './thermiques';
+import { buildSky, SkyClock, type SkyState } from './ciel';
+import { buildWildBirds } from './oiseauxSauvages';
+import { buildFauna } from './faune';
 
 export interface EngineOptions {
   canvas: HTMLCanvasElement;
@@ -24,6 +28,10 @@ export interface EngineOptions {
   camera?: { fov: number; distance: number; height?: number };
   /** Vitesses du joueur : croisière (× la vitesse naturelle de l'oiseau) et maximum (× la croisière). */
   speed?: { cruise: number; max: number };
+  /** Monde vivant : heure qui passe, météo, animaux sauvages. */
+  monde?: { cycle: boolean; meteo: boolean; faune: boolean };
+  /** Reçoit l'heure et la météo environ une fois par seconde (sons). */
+  onSky?: (s: SkyState) => void;
   /** Facultatif : reçoit l'état à chaque image (HUD, sons, vibrations…). */
   onFrame?: (s: FlightState, aboveGround: number) => void;
 }
@@ -36,6 +44,8 @@ export interface Engine {
   setCamera(c: { fov: number; distance: number; height?: number }): void;
   /** Change la vitesse de croisière et la vitesse maximale (effet immédiat). */
   setSpeed(v: { cruise: number; max: number }): void;
+  /** Active ou coupe l'heure qui passe et la météo (effet immédiat ; les animaux, à la partie suivante). */
+  setMonde(m: { cycle: boolean; meteo: boolean; faune: boolean }): void;
   dispose(): void;
 }
 
@@ -128,6 +138,44 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
 
   const groundAt = world.groundAt;
   const colliders = world.colliders;
+
+  // ---------- Monde vivant : thermiques, heure et météo, animaux ----------
+  const living: { dispose(): void }[] = [];
+  const track = <T extends { dispose(): void }>(x: T) => (living.push(x), x);
+  const mobile = o.detail === 'mobile';
+  const monde = { cycle: true, meteo: true, faune: true, ...o.monde };
+  const night = !!o.decor.night;
+  const thermals = thermalsFor(o.decor.id, groundAt, world.ceiling);
+  const thermalViz = buildThermalVisuals(scene, thermals, groundAt, track, mobile);
+  let thermalScale = 1;
+  const clock = new SkyClock(monde.cycle, monde.meteo, night);
+  const skyFx = buildSky(scene, track, { mobile, lights: !realistic });
+  let sky: SkyState = clock.update(0);
+  const wild = monde.faune
+    ? buildWildBirds(scene, o.decor.id, groundAt, thermals, track, {
+        mobile,
+        center: { x: world.centerX, z: world.centerZ },
+        radius: world.radius,
+        ceiling: world.ceiling,
+      })
+    : null;
+  const fauna = monde.faune
+    ? buildFauna(
+        scene,
+        o.decor.id,
+        {
+          groundAt,
+          wet: world.wet,
+          blocked: colliders ? (x, y, z, r) => colliders.blocked({ x, y, z }, r) : undefined,
+          centerX: world.centerX,
+          centerZ: world.centerZ,
+          radius: world.radius,
+        },
+        track,
+        { mobile },
+      )
+    : null;
+  let skyTick = 0;
   const params = {
     cruise: o.bird.speed * (o.speed?.cruise ?? 1),
     maxFactor: o.speed?.max ?? 2.2,
@@ -143,6 +191,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     flapRate: o.bird.flapRate ?? 1,
     walker: !!o.bird.walker,
     wet: world.wet,
+    lift: thermals.length ? (x: number, y: number, z: number) => liftAt(thermals, x, y, z, thermalScale) : undefined,
   };
   const sp = world.spawn;
   let state: FlightState = {
@@ -235,6 +284,21 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       bird.animate(state, c.flap || (!!c.hover && !o.bird.canHover)); // en freinant, l'oiseau bat des ailes
       placeCamera(dt);
       world.update?.(dt, camera);
+      // Heure et météo : la carte de nuit garde ses lumières (seule la météo y joue).
+      sky = clock.update(dt);
+      const shown: SkyState = night ? { ...sky, daylight: 1, warmth: 0, fixedSun: true } : { ...sky, fixedSun: !clock.cycle };
+      skyFx.update(shown, camera, dt);
+      fx?.setSky(night ? sky : shown);
+      // Les thermiques naissent du soleil : faibles à l'aube, nuls la nuit, cassés par la pluie.
+      thermalScale = night ? 0 : Math.max(0, (sky.daylight - 0.2) / 0.8) * (1 - 0.8 * sky.rain) * (1 - 0.4 * sky.overcast);
+      thermalViz.update(dt, thermalScale);
+      wild?.update(dt, camera, sky);
+      fauna?.update(dt, camera, sky, state);
+      skyTick -= dt;
+      if (skyTick <= 0) {
+        skyTick = 1;
+        o.onSky?.(sky);
+      }
       fx?.update(dt, state);
       o.onFrame?.(state, state.y - groundAt(state.x, state.z));
     }
@@ -257,6 +321,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     const w = window as unknown as { __envol?: (patch?: Partial<FlightState>) => FlightState };
     (window as unknown as { __envolCam?: unknown }).__envolCam = () => ({ cam: camera.position.toArray(), fov: camera.fov, back: cam.back });
     (window as unknown as { __envolScene?: unknown }).__envolScene = scene;
+    (window as unknown as { __envolSky?: unknown }).__envolSky = clock;
+    (window as unknown as { __envolLiving?: unknown }).__envolLiving = { wild, fauna, thermals, groundAt };
     (window as unknown as { __envolBird?: unknown }).__envolBird = bird.root;
     w.__envol = (patch) => {
       if (patch) {
@@ -291,11 +357,16 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       params.cruise = o.bird.speed * v.cruise;
       params.maxFactor = v.max;
     },
+    setMonde(m) {
+      clock.cycle = m.cycle;
+      clock.weather = m.meteo;
+    },
     dispose() {
       cancelAnimationFrame(raf);
       ro.disconnect();
       document.removeEventListener('visibilitychange', onVis);
       fx?.dispose();
+      living.forEach((d) => d.dispose());
       bird.dispose();
       world.dispose();
       renderer.dispose();

@@ -220,6 +220,7 @@ export function buildMontagne(
     }),
   );
   const sky = new THREE.Mesh(track(new THREE.SphereGeometry(950, 24, 12)), skyMat);
+  sky.name = 'ciel-degrade'; // l'heure et la météo (ciel.ts) font varier ses couleurs
   sky.renderOrder = -10;
   sky.frustumCulled = false;
   scene.add(sky);

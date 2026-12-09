@@ -104,3 +104,23 @@ describe('vitesse maximale réglable', () => {
     expect(s.speed).toBeGreaterThan(7 * 1.2);
   });
 });
+
+describe('chat : courir et sauter en même temps', () => {
+  it('saute au galop, même en descente', () => {
+    const g = (x: number, z: number) => -0.25 * z + 0.05 * Math.sin(x * 3); // pente descendante vers +z… et l'avant est -z
+    const p = { cruise: 0.9, maxFactor: 2.2, agility: 2.8, worldRadius: 300, ceiling: 140, radius: 0.11, walker: true } as Parameters<typeof step>[3];
+    for (const dir of [0, Math.PI]) {
+      let s: FlightState = { ...initialState(0), x: 0, z: 0, yaw: dir, y: g(0, 0) + 0.11, speed: 0, mode: 'walk', grounded: true };
+      for (let i = 0; i < 120; i++) s = step(s, { turn: 0, climb: 1, flap: false, hover: true }, 1 / 60, p, g);
+      expect(s.speed).toBeGreaterThan(3);
+      let jumps = 0;
+      for (let k = 0; k < 10; k++) {
+        const vy0 = s.vy;
+        s = step(s, { turn: 0, climb: 1, flap: true, hover: true }, 1 / 60, p, g);
+        if (s.vy > 2 && vy0 <= 0.5) jumps++;
+        for (let i = 0; i < 90; i++) s = step(s, { turn: 0, climb: 1, flap: false, hover: true }, 1 / 60, p, g);
+      }
+      expect(jumps).toBe(10);
+    }
+  });
+});

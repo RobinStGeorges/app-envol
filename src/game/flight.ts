@@ -35,6 +35,10 @@ export interface FlightState {
   landHeld: boolean;
   /** Animal terrestre : touche « sauter » tenue à l'image précédente. */
   jumpHeld?: boolean;
+  /** Animal terrestre : temps écoulé depuis le dernier contact avec le sol (s). */
+  airTime?: number;
+  /** Animal terrestre : appui sur « sauter » mémorisé un court instant (s restantes). */
+  jumpBuffer?: number;
 }
 
 export interface FlightParams {
@@ -56,6 +60,8 @@ export interface FlightParams {
   wingspan?: number;
   /** Vitesse de battement relative (colibri : très rapide). */
   flapRate?: number;
+  /** Courants ascendants : vitesse verticale de l'air (m/s) au point donné (thermiques). */
+  lift?: (x: number, y: number, z: number) => number;
   /** Vitesse maximale (en plongée, en battant des ailes) en multiple de la croisière (2,2 par défaut). */
   maxFactor?: number;
   /** Animal terrestre (chat) : marche au sol ; `cruise` = vitesse de marche. */
@@ -230,6 +236,7 @@ function stepFly(s: FlightState, c: Controls, dt: number, p: FlightParams, groun
   let y = s.y + Math.sin(pitch) * speed * dt;
   if (c.flap) y += 2.2 * k * dt; // battre des ailes fait un peu monter
   else if (!braking) y -= 0.6 * k * dt; // planer sans battre fait descendre lentement (en freinant, l'oiseau bat des ailes pour se maintenir)
+  if (p.lift) y += p.lift(s.x, s.y, s.z) * dt; // thermique : l'air monte et emporte l'oiseau
   const r = settle(s.x - Math.sin(yaw) * horiz * dt, y, s.z - Math.cos(yaw) * horiz * dt, p, groundAt);
 
   const flapSpeed = (c.flap || braking ? 14 : r.grounded ? 0 : 2.5) * (p.flapRate ?? 1);
@@ -315,9 +322,18 @@ function stepWalk(s: FlightState, c: Controls, dt: number, p: FlightParams, grou
   const fast = Math.min(1, Math.abs(speed) / runSpeed);
   const yaw = wrapAngle(s.yaw - turn * p.agility * (1 - 0.5 * fast) * dt);
   // Saut : à l'appui, seulement si les pattes touchent une surface.
+  // Tolérances : on peut encore sauter un court instant après avoir quitté le sol (au galop, sur une bosse ou
+  // en descente, les pattes décollent sans cesse), et un appui juste avant l'atterrissage est gardé en mémoire.
   let vy = s.vy;
   const jumpPressed = c.flap && !s.jumpHeld;
-  if (jumpPressed && s.grounded && vy <= 0.01) vy = Math.sqrt(2 * G * (running ? WALK.runJump : WALK.jump));
+  let buffer = jumpPressed ? 0.15 : Math.max(0, (s.jumpBuffer ?? 0) - dt);
+  const canJump = (s.grounded || (s.airTime ?? 0) < 0.15) && vy <= 0.5;
+  let jumped = false;
+  if (buffer > 0 && canJump) {
+    vy = Math.sqrt(2 * G * (running ? WALK.runJump : WALK.jump));
+    buffer = 0;
+    jumped = true;
+  }
   vy -= G * dt;
   const dx = -Math.sin(yaw) * speed * dt;
   const dz = -Math.cos(yaw) * speed * dt;
@@ -332,12 +348,21 @@ function stepWalk(s: FlightState, c: Controls, dt: number, p: FlightParams, grou
     const up = settle(s.x + dx, s.y + WALK.stepUp, s.z + dz, p, groundAt);
     if (Math.hypot(up.x - s.x, up.z - s.z) > wanted * 0.8 && up.y <= s.y + WALK.stepUp + 1e-6) r = { ...up, grounded: true };
   }
+  // En descente au galop, le chat colle à la pente au lieu de « décoller » à chaque foulée.
+  if (!r.grounded && !jumped && s.grounded && vy <= 0) {
+    const g = groundAt(r.x, r.z) + (p.radius ?? 0.6);
+    if (r.y - g < Math.max(0.08, Math.abs(speed) * dt * 1.2)) {
+      const snap = settle(r.x, g, r.z, p, groundAt);
+      if (snap.grounded) r = snap;
+    }
+  }
   if (r.grounded && vy <= 0) vy = 0;
   if (r.y >= p.ceiling - 1e-6 && vy > 0) vy = 0;
+  const airTime = r.grounded ? 0 : (s.airTime ?? 0) + dt;
   // Allure : la phase des pattes avance avec la distance parcourue (foulée plus longue au galop).
   const stride = Math.abs(speed) > p.cruise * 1.5 ? WALK.strideRun : WALK.strideWalk;
   const flapPhase = (((s.flapPhase + (speed / stride) * TAU * dt) % TAU) + TAU) % TAU;
   const pitch = r.grounded ? lerp(s.pitch, 0, dt * 10) : Math.max(-0.35, Math.min(0.35, vy * 0.07));
   const roll = lerp(s.roll, -turn * 0.12 * fast, dt * 6);
-  return { ...s, ...r, yaw, pitch, roll, speed, vy, flapPhase, mode: 'walk', jumpHeld: !!c.flap, landHeld: !!c.land };
+  return { ...s, ...r, yaw, pitch, roll, speed, vy, flapPhase, mode: 'walk', jumpHeld: !!c.flap, landHeld: !!c.land, airTime: jumped ? 1 : airTime, jumpBuffer: buffer };
 }

@@ -5,7 +5,7 @@
   import { ACTION_LABELS, ACTIONS, DEFAULT_BINDINGS, SLOTS, XBOX, assign, type Action, type Bindings } from './controls';
   import { keyLabel, loadKeyboardLayout, padLabel } from './keyLabels';
   import { watchPadButtons } from './padMenu';
-  import { CAMERA_LIMITS, DEFAULTS, SPEED_LIMITS, type AudioSettings, type CameraSettings, type SpeedSettings } from './settings';
+  import { CAMERA_LIMITS, DEFAULTS, SPEED_LIMITS, type AudioSettings, type CameraSettings, type MondeSettings, type SpeedSettings } from './settings';
 
   let {
     bindings,
@@ -22,6 +22,8 @@
     baseSpeed,
     walker = false,
     keys = true,
+    monde,
+    onmonde,
   }: {
     bindings: Bindings;
     padConnected?: boolean;
@@ -40,6 +42,8 @@
     walker?: boolean;
     /** Afficher l'association des touches (pas sur téléphone sans manette). */
     keys?: boolean;
+    monde: MondeSettings;
+    onmonde: (m: MondeSettings) => void;
   } = $props();
 
   const kmh = (ms: number) => Math.round(ms * 3.6);
@@ -170,6 +174,22 @@
       <span>Sons de la nature <strong>{Math.round(audio.nature * 100)} %</strong></span>
       <input type="range" min="0" max="1" step="0.05" value={audio.nature}
         oninput={(e) => onaudio({ ...audio, nature: +e.currentTarget.value })} />
+    </label>
+  </section>
+
+  <section class="camera stack" aria-label="Monde">
+    <h3>Monde</h3>
+    <label class="check">
+      <input type="checkbox" checked={monde.cycle} onchange={(e) => onmonde({ ...monde, cycle: e.currentTarget.checked })} />
+      <span>Heure qui passe <span class="fc-muted small">(aube, jour, crépuscule, nuit étoilée — un jour dure 20 min)</span></span>
+    </label>
+    <label class="check">
+      <input type="checkbox" checked={monde.meteo} onchange={(e) => onmonde({ ...monde, meteo: e.currentTarget.checked })} />
+      <span>Météo changeante <span class="fc-muted small">(voile, nuages, brume, petite pluie)</span></span>
+    </label>
+    <label class="check">
+      <input type="checkbox" checked={monde.faune} onchange={(e) => onmonde({ ...monde, faune: e.currentTarget.checked })} />
+      <span>Animaux sauvages <span class="fc-muted small">(oiseaux en vol, chevreuils, lapins, papillons… s'applique à la prochaine partie)</span></span>
     </label>
   </section>
 
@@ -391,5 +411,18 @@
   }
   .actions > * {
     flex: 1;
+  }
+  .check {
+    display: flex;
+    gap: 0.6rem;
+    align-items: flex-start;
+    min-height: 48px;
+    padding: 0.25rem 0;
+  }
+  .check input {
+    width: 1.4rem;
+    height: 1.4rem;
+    margin-top: 0.1rem;
+    flex: none;
   }
 </style>

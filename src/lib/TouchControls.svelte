@@ -117,15 +117,17 @@
     <button
       class="small-btn"
       class:on={hovering}
-      aria-label={walker ? 'Courir (maintenir)' : 'Sur place (maintenir)'}
+      aria-label={walker ? 'Courir (appuyer pour basculer marche / course)' : 'Sur place (maintenir)'}
+      aria-pressed={walker ? hovering : undefined}
       onpointerdown={(e) => {
         e.preventDefault();
-        hovering = true;
-        onhover?.(true);
+        // Chat : bouton à bascule, pour pouvoir courir ET sauter avec deux doigts seulement (joystick + 🐾).
+        hovering = walker ? !hovering : true;
+        onhover?.(hovering);
       }}
-      onpointerup={() => ((hovering = false), onhover?.(false))}
-      onpointercancel={() => ((hovering = false), onhover?.(false))}
-      onpointerleave={() => ((hovering = false), onhover?.(false))}
+      onpointerup={() => !walker && ((hovering = false), onhover?.(false))}
+      onpointercancel={() => !walker && ((hovering = false), onhover?.(false))}
+      onpointerleave={() => !walker && ((hovering = false), onhover?.(false))}
       oncontextmenu={(e) => e.preventDefault()}
     >
       {walker ? '🏃' : '⏸️'}

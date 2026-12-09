@@ -3,3 +3,7 @@ dist
 dev-dist
 .wrangler
 *.local
+
+# Fichiers de travail Blender (.blend, .glb bruts, textures, rendus) : régénérables avec les scripts
+# de blender/. Le jeu n’utilise que les .glb optimisés de public/oiseaux/.
+blender/sortie/

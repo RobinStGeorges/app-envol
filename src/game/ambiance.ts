@@ -66,6 +66,8 @@ export interface Ambiance {
   setPaused(p: boolean): void;
   /** Onglet caché : on suspend tout. */
   setHidden(h: boolean): void;
+  /** Heure (0 la nuit .. 1 le jour) et pluie (0..1) : oiseaux de jour, grillons, pluie. */
+  setSky(daylight: number, rain: number): void;
   dispose(): void;
 }
 
@@ -137,7 +139,11 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
     return g;
   };
 
-  const L = recipe.layers;
+  // Heure (setSky) : les chanteurs de jour se taisent la nuit, grillons et hulotte prennent le relais.
+  const isNight = decorId === 'nuit';
+  const L: Partial<Record<Layer, number>> = isNight ? recipe.layers : { grillons: 0.6, hulotte: 0.5, ...recipe.layers };
+  let dayK = 1;
+  let nightK = isNight ? 1 : 0;
 
   // --- Vent (montagne) : bruit filtré dont la hauteur et la force varient par rafales.
   const wind = (level: number, base: number, strong: boolean) => {
@@ -296,7 +302,7 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
     ];
     const sing = () => {
       const t = ctx.currentTime + 0.05;
-      const dest = out(L.oiseaux! * rand(0.05, 0.11), rand(-0.9, 0.9), 0.45);
+      const dest = out(dayK * L.oiseaux! * rand(0.05, 0.11), rand(-0.9, 0.9), 0.45);
       const len = pick(species)(t, dest);
       later(len + rand(0.8, 6), sing);
     };
@@ -309,7 +315,7 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
     const cry = () => {
       const t = ctx.currentTime + 0.05;
       const n = Math.random() < 0.4 ? 2 : 1;
-      const dest = out(L.buse! * rand(0.06, 0.11), rand(-0.8, 0.8), 0.7);
+      const dest = out(dayK * L.buse! * rand(0.06, 0.11), rand(-0.8, 0.8), 0.7);
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
       lp.frequency.value = 3800; // la distance adoucit
@@ -351,7 +357,7 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
     const call = () => {
       const t = ctx.currentTime + 0.05;
       const n = Math.floor(rand(1, 5));
-      const dest = out(L.mouettes! * rand(0.08, 0.15), rand(-0.9, 0.9), 0.55);
+      const dest = out(dayK * L.mouettes! * rand(0.08, 0.15), rand(-0.9, 0.9), 0.55);
       const formant = ctx.createBiquadFilter();
       formant.type = 'bandpass';
       formant.frequency.value = rand(1600, 2200);
@@ -430,7 +436,7 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
       const f = rand(4200, 4900);
       const chirps = () => {
         const t = ctx.currentTime + 0.05;
-        const dest = out(L.grillons! * rand(0.015, 0.03), pan, 0.25);
+        const dest = out(nightK * L.grillons! * rand(0.015, 0.03), pan, 0.25);
         const n = Math.floor(rand(2, 5));
         for (let i = 0; i < n; i++) {
           const t0 = t + i * 0.12;
@@ -465,7 +471,7 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
   if (L.hulotte) {
     const hoot = () => {
       const t = ctx.currentTime + 0.05;
-      const dest = out(L.hulotte! * rand(0.08, 0.14), rand(-0.7, 0.7), 0.8);
+      const dest = out(nightK * L.hulotte! * rand(0.08, 0.14), rand(-0.7, 0.7), 0.8);
       const notes: [number, number, number][] = [[0, 0.5, 410], [1.6, 0.12, 400], [1.85, 0.12, 400], [2.1, 0.9, 395]];
       for (const [dt0, dur, f] of notes) {
         const t0 = t + dt0;
@@ -498,7 +504,7 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
   if (L.pic) {
     const drum = () => {
       const t = ctx.currentTime + 0.05;
-      const dest = out(L.pic! * rand(0.08, 0.14), rand(-0.9, 0.9), 0.6);
+      const dest = out(dayK * L.pic! * rand(0.08, 0.14), rand(-0.9, 0.9), 0.6);
       const n = Math.floor(rand(12, 22));
       for (let i = 0; i < n; i++) {
         const t0 = t + i * (0.055 + i * 0.0006);
@@ -523,7 +529,7 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
   if (L.coucou) {
     const cuckoo = () => {
       const t = ctx.currentTime + 0.05;
-      const dest = out(L.coucou! * rand(0.06, 0.1), rand(-0.9, 0.9), 0.8);
+      const dest = out(dayK * L.coucou! * rand(0.06, 0.1), rand(-0.9, 0.9), 0.8);
       const reps = Math.floor(rand(2, 5));
       for (let r = 0; r < reps; r++) {
         const t0 = t + r * 0.95;
@@ -611,6 +617,18 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
   later(1, pad);
   later(rand(5, 9), chime);
 
+  // --- Pluie (météo) : bruit filtré doux, niveau suivi par setSky.
+  const rainSrc = noiseSource();
+  const rainHp = ctx.createBiquadFilter();
+  rainHp.type = 'highpass';
+  rainHp.frequency.value = 900;
+  const rainLp = ctx.createBiquadFilter();
+  rainLp.type = 'lowpass';
+  rainLp.frequency.value = 5200;
+  const rainGain = ctx.createGain();
+  rainGain.gain.value = 0;
+  rainSrc.connect(rainHp).connect(rainLp).connect(rainGain).connect(natureBus);
+
   let paused = false;
   let hidden = false;
   const refresh = () => {
@@ -630,6 +648,13 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
 
   return {
     setVolumes: applyVolumes,
+    setSky(daylight, rain) {
+      if (!isNight) {
+        dayK = Math.min(1, Math.max(0, (daylight - 0.15) / 0.5)) * (1 - 0.7 * rain);
+        nightK = Math.min(1, Math.max(0, (0.4 - daylight) / 0.3));
+      }
+      rainGain.gain.setTargetAtTime((0.05 * rain) / Math.max(0.5, recipe.level / 2), ctx.currentTime, 2);
+    },
     setPaused(p) {
       paused = p;
       refresh();

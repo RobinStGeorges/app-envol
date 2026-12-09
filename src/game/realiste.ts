@@ -27,6 +27,8 @@ export interface RealisticContext {
 
 export interface RealisticFx {
   update(dt: number, focus: { x: number; y: number; z: number }): void;
+  /** Heure et météo (ciel.ts) : soleil, lumière, brume. */
+  setSky(s: import('./ciel').SkyState): void;
   render(dt: number): void;
   resize(w: number, h: number): void;
   dispose(): void;
@@ -473,7 +475,61 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
   // ---------- Boucle ----------
   const snap = shadowSize / 2048;
   let elapsed = 0;
+  // Valeurs « plein jour, beau temps » de cette carte, que l'heure et la météo font varier.
+  const base0 = {
+    sun: sun.intensity,
+    sunColor: sun.color.clone(),
+    fill: fill.intensity,
+    env: scene.environmentIntensity,
+    exposure: renderer.toneMappingExposure,
+    fogColor: (scene.fog as THREE.FogExp2).color.clone(),
+    fogDensity: (scene.fog as THREE.FogExp2).density,
+  };
+  const warmSun = new THREE.Color('#ffb070');
+  const moon = new THREE.Color('#9fb3ff');
+  const grey = new THREE.Color('#9aa4ae');
+  const dusk = new THREE.Color('#e9a070');
+  const nightFog = new THREE.Color('#141c3a');
   return {
+    setSky(st) {
+      const oc = st.overcast;
+      const fog = scene.fog as THREE.FogExp2;
+      if (night) {
+        // Carte de nuit : seule la météo change (brume, nuages).
+        fog.density = base0.fogDensity / Math.max(0.3, st.fog);
+        sun.intensity = base0.sun * (1 - 0.6 * oc);
+        return;
+      }
+      const day = st.daylight;
+      const up = st.sun[1] > -0.02;
+      if (st.fixedSun) {
+        // Heure figée : soleil de la carte, seule la météo joue.
+        sun.intensity = base0.sun * (1 - 0.75 * oc);
+        fill.intensity = base0.fill * (1 + 0.6 * oc);
+        scene.environmentIntensity = base0.env * (1 - 0.35 * oc);
+        if (sky) sky.material.uniforms.turbidity.value = mood.turbidity + oc * 9;
+        fog.color.copy(base0.fogColor).lerp(grey, oc * 0.7);
+        fog.density = base0.fogDensity / Math.max(0.3, st.fog);
+        return;
+      }
+      if (up) sunDir.set(st.sun[0], st.sun[1], st.sun[2]);
+      else sunDir.set(-st.sun[0], Math.abs(st.sun[1]) * 0.6 + 0.3, -st.sun[2]).normalize(); // clair de lune
+      if (sky) {
+        const u = sky.material.uniforms;
+        u.sunPosition.value.set(st.sun[0], st.sun[1], st.sun[2]);
+        u.turbidity.value = mood.turbidity + oc * 9;
+        u.rayleigh.value = 1.1 + oc * 1.6 + st.warmth * 0.8;
+      }
+      sun.intensity = up ? base0.sun * Math.max(0.12, day) * (1 - 0.75 * oc) : base0.sun * 0.12;
+      sun.color.copy(base0.sunColor).lerp(warmSun, st.warmth * 0.7).lerp(moon, up ? 0 : 1);
+      fill.intensity = base0.fill * (0.25 + 0.75 * day) * (1 + 0.6 * oc);
+      fill.color.set(day > 0.5 ? '#cfe3ff' : '#7f8fd0');
+      scene.environmentIntensity = base0.env * (0.08 + 0.92 * day) * (1 - 0.35 * oc);
+      // La nuit, le ciel physique devient noir : on ouvre l'exposition pour garder une scène lisible.
+      renderer.toneMappingExposure = base0.exposure * (1 + (1 - day) * 0.7);
+      fog.color.copy(base0.fogColor).lerp(grey, oc * 0.7).lerp(dusk, st.warmth * 0.4).lerp(nightFog, 1 - day);
+      fog.density = base0.fogDensity / Math.max(0.3, st.fog);
+    },
     update(dt, f) {
       elapsed += dt;
       uTime.value = elapsed;

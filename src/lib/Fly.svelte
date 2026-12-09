@@ -13,7 +13,7 @@
   import type { FlightMode } from '../game/flight';
   import { isPhone } from './device';
   import { cameraFor, startEngine, type Engine } from '../game/engine';
-  import type { AudioSettings, CameraSettings, SpeedSettings } from './settings';
+  import type { AudioSettings, CameraSettings, MondeSettings, SpeedSettings } from './settings';
   import { startAmbiance, type Ambiance } from '../game/ambiance';
 
   let {
@@ -26,6 +26,7 @@
     onbindings,
     oncamera,
     onaudio,
+    onmonde,
     onspeed,
   }: {
     bird: BirdSpec;
@@ -38,6 +39,7 @@
     onbindings?: (b: Bindings) => void;
     oncamera?: (c: CameraSettings) => void;
     onaudio?: (a: AudioSettings) => void;
+    onmonde?: (m: MondeSettings) => void;
     onspeed?: (v: SpeedSettings) => void;
   } = $props();
   // svelte-ignore state_referenced_locally
@@ -67,7 +69,7 @@
     return k ? keyLabel(k) : '—';
   };
   const hint = $derived.by(() => {
-    if (bird.walker) return walkHint ? (coarse && !padConnected ? 'Glisse pour marcher · 🏃 courir · 🐾 sauter' : `${keyFor('up')} marcher · ${keyFor('hover')} courir · ${keyFor('flap')} sauter`) : '';
+    if (bird.walker) return walkHint ? (coarse && !padConnected ? 'Glisse pour marcher · 🏃 marche/course · 🐾 sauter' : `${keyFor('up')} marcher · ${keyFor('hover')} courir · ${keyFor('flap')} sauter`) : '';
     if (coarse && !padConnected) {
       if (mode === 'perched') return 'Posé · glisse vers le haut pour sautiller · 🪽 ou ⬆️ pour repartir';
       if (mode === 'hover') return 'Sur place · haut/bas pour monter ou descendre · gauche/droite pour pivoter';
@@ -135,6 +137,9 @@
   $effect(() => {
     engine?.setSpeed(settings.speed);
   });
+  $effect(() => {
+    engine?.setMonde(settings.monde);
+  });
 
   // Ambiance sonore de la carte (synthétisée, aucun fichier) : démarre avec la partie (geste « choisir l'animal »).
   let ambiance: Ambiance | null = null;
@@ -158,6 +163,8 @@
       detail: isPhone() ? 'mobile' : 'pc',
       camera: settings.camera,
       speed: settings.speed,
+      monde: settings.monde,
+      onSky: (sk) => ambiance?.setSky(sk.daylight, sk.rain),
       onFrame: (st, above) => {
         altitude = above;
         if (st.mode !== mode) mode = st.mode;
@@ -297,6 +304,8 @@
           baseSpeed={bird.speed}
           walker={!!bird.walker}
           keys={!coarse || padConnected}
+          monde={settings.monde}
+          onmonde={(m) => onmonde?.(m)}
         />
       </div>
     {:else if paused}
