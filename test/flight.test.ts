@@ -124,3 +124,39 @@ describe('chat : courir et sauter en même temps', () => {
     }
   });
 });
+
+describe('airmode', () => {
+  const P: FlightParams = { cruise: 10, agility: 2, worldRadius: 1000, ceiling: 500, airmode: true };
+  const s0: FlightState = { ...initialState(0), y: 200, speed: 10 };
+  const fly = (s: FlightState, climb: number, secs: number, p = P) => {
+    for (let i = 0; i < secs * 60; i++) s = step(s, { turn: 0, climb, flap: true }, 1 / 60, p);
+    return s;
+  };
+  it("l'assiette reste où on la laisse (pas de retour à plat)", () => {
+    const up = fly(s0, 1, 0.3);
+    expect(up.pitch).toBeGreaterThan(0.5);
+    const held = fly(up, 0, 1);
+    expect(held.pitch).toBeCloseTo(up.pitch, 5);
+    const down = fly(s0, -1, 0.3);
+    expect(down.pitch).toBeLessThan(-0.5);
+    expect(fly(down, 0, 1).pitch).toBeCloseTo(down.pitch, 5);
+  });
+  it('pas de looping automatique : on peut rester sur le dos, et tourner dans les deux sens', () => {
+    let s = fly(s0, 1, 0.1);
+    let t = 0;
+    while (Math.abs(s.pitch) < Math.PI * 0.9 && t++ < 600) s = fly(s, 1, 1 / 60);
+    expect(Math.cos(s.pitch)).toBeLessThan(-0.9); // sur le dos
+    const back = fly(s, 0, 1);
+    expect(Math.cos(back.pitch)).toBeLessThan(-0.9); // il y reste
+    // Sans airmode, lâché sur le dos, il finit le tour et revient à plat.
+    const normal = fly(back, 0, 4, { ...P, airmode: false });
+    expect(Math.abs(Math.sin(normal.pitch))).toBeLessThan(0.1);
+    expect(Math.cos(normal.pitch)).toBeGreaterThan(0.9);
+  });
+  it('sur le dos, « droite » tourne toujours vers la droite de l’écran', () => {
+    const inv: FlightState = { ...s0, pitch: Math.PI };
+    const a = step(inv, { turn: 1, climb: 0, flap: false }, 0.1, P);
+    const b = step(s0, { turn: 1, climb: 0, flap: false }, 0.1, P);
+    expect(Math.sign(a.yaw - inv.yaw)).toBe(-Math.sign(b.yaw - s0.yaw));
+  });
+});

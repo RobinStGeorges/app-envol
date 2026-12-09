@@ -128,8 +128,9 @@ import { recipeFor, scaleFreq } from '../src/game/ambiance';
 
 describe('ambiance sonore', () => {
   it('volumes par défaut, bornés', () => {
-    expect(parseSettings(null).audio).toEqual({ music: 0.5, nature: 0.8 });
-    expect(parseAudio({ music: 3, nature: -1 })).toEqual({ music: 1, nature: 0 });
+    expect(parseSettings(null).audio).toEqual({ music: 0.5, nature: 0.8, effects: 0.7 });
+    expect(parseAudio({ music: 3, nature: -1, effects: 2 })).toEqual({ music: 1, nature: 0, effects: 1 });
+    expect(parseAudio({ music: 0.2 }).effects).toBe(0.7);
   });
   it('chaque carte a ses sons : vent et buses en montagne, vagues et mouettes à la mer, oiseaux et voitures à la maison', () => {
     expect(recipeFor('montagne').layers).toMatchObject({ vent: expect.any(Number), buse: expect.any(Number) });
@@ -146,8 +147,9 @@ describe('ambiance sonore', () => {
 import { parseSpeed } from '../src/lib/settings';
 describe('vitesses réglables', () => {
   it('défauts et bornes', () => {
-    expect(parseSettings(null).speed).toEqual({ cruise: 1, max: 2.2 });
-    expect(parseSpeed({ cruise: 0.01, max: 9 })).toEqual({ cruise: 0.3, max: 3 });
+    expect(parseSettings(null).speed).toEqual({ cruise: 1, max: 2.2, airmode: false });
+    expect(parseSettings({ speed: { airmode: true } }).speed.airmode).toBe(true);
+    expect(parseSpeed({ cruise: 0.01, max: 9 })).toEqual({ cruise: 0.3, max: 3, airmode: false });
   });
   it('les oiseaux dessinés ont leur longueur réelle renseignée', () => {
     for (const b of BIRDS.filter((x) => !x.walker)) expect(b.length, b.id).toBeGreaterThan(0);

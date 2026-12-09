@@ -5,12 +5,14 @@ import * as THREE from 'three';
 import type { BirdSpec, DecorSpec } from '../lib/catalog';
 import type { Controls } from '../lib/controls';
 import { buildBird, type BirdModel } from './bird';
-import { initialState, step, type FlightState } from './flight';
+import { initialState, step, WALK, type FlightState } from './flight';
 import { buildWorld, type WorldInfo } from './world';
 import { buildThermalVisuals, liftAt, thermalsFor } from './thermiques';
 import { buildSky, SkyClock, type SkyState } from './ciel';
 import { buildWildBirds } from './oiseauxSauvages';
 import { buildFauna } from './faune';
+import { sfxStep } from './bruitages';
+import type { Sfx } from './ambiance';
 
 export interface EngineOptions {
   canvas: HTMLCanvasElement;
@@ -27,9 +29,12 @@ export interface EngineOptions {
   /** Réglages de caméra du joueur (champ de vision en plus/moins, distance multipliée). */
   camera?: { fov: number; distance: number; height?: number };
   /** Vitesses du joueur : croisière (× la vitesse naturelle de l'oiseau) et maximum (× la croisière). */
-  speed?: { cruise: number; max: number };
+  speed?: { cruise: number; max: number; airmode?: boolean };
   /** Monde vivant : heure qui passe, météo, animaux sauvages. */
   monde?: { cycle: boolean; meteo: boolean; faune: boolean };
+  /** Bruitages de l'animal joué (battements d'ailes, pas) et bourdonnement du colibri (0..1, chaque image). */
+  onSfx?: (e: Sfx) => void;
+  onHum?: (level: number) => void;
   /** Reçoit l'heure et la météo environ une fois par seconde (sons). */
   onSky?: (s: SkyState) => void;
   /** Facultatif : reçoit l'état à chaque image (HUD, sons, vibrations…). */
@@ -43,7 +48,7 @@ export interface Engine {
   /** Change le champ de vision et la distance de la caméra (effet immédiat, même en pause). */
   setCamera(c: { fov: number; distance: number; height?: number }): void;
   /** Change la vitesse de croisière et la vitesse maximale (effet immédiat). */
-  setSpeed(v: { cruise: number; max: number }): void;
+  setSpeed(v: { cruise: number; max: number; airmode?: boolean }): void;
   /** Active ou coupe l'heure qui passe et la météo (effet immédiat ; les animaux, à la partie suivante). */
   setMonde(m: { cycle: boolean; meteo: boolean; faune: boolean }): void;
   dispose(): void;
@@ -179,6 +184,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const params = {
     cruise: o.bird.speed * (o.speed?.cruise ?? 1),
     maxFactor: o.speed?.max ?? 2.2,
+    airmode: !!o.speed?.airmode,
     agility: o.bird.agility,
     worldRadius: world.radius,
     centerX: world.centerX,
@@ -278,7 +284,21 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     last = now;
     if (!paused) {
       const c = o.readControls();
+      const prev = state;
       state = step(state, c, dt, params, groundAt);
+      if (o.onSfx || o.onHum) {
+        const sfx = sfxStep(prev, state, {
+          walker: !!o.bird.walker,
+          size: o.bird.wingspan,
+          flapping: c.flap || (!!c.hover && !o.bird.canHover),
+          hum: (o.bird.flapRate ?? 1) >= 3,
+          // Posé plus haut que le terrain : sur un meuble, un plancher, une marche (sol dur).
+          hard: state.y - params.radius - groundAt(state.x, state.z) > 0.03,
+          runSpeed: params.cruise * WALK.run * ((params.maxFactor ?? 2.2) / 2.2),
+        });
+        for (const e of sfx.events) o.onSfx?.(e);
+        o.onHum?.(sfx.hum);
+      }
       bird.root.position.set(state.x, state.y, state.z);
       bird.root.rotation.set(state.pitch, state.yaw, state.roll);
       bird.animate(state, c.flap || (!!c.hover && !o.bird.canHover)); // en freinant, l'oiseau bat des ailes
@@ -356,6 +376,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     setSpeed(v) {
       params.cruise = o.bird.speed * v.cruise;
       params.maxFactor = v.max;
+      params.airmode = !!v.airmode;
     },
     setMonde(m) {
       clock.cycle = m.cycle;

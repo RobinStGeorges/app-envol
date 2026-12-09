@@ -146,7 +146,7 @@
   </section>
 
   <section class="camera stack" aria-label="Vitesse">
-    <h3>Vitesse</h3>
+    <h3>{walker ? 'Vitesse' : 'Vitesse et pilotage'}</h3>
     <label class="range">
       <span>{walker ? 'Vitesse de marche' : 'Vitesse de croisière'} <strong>{kmh(baseSpeed * speed.cruise)} km/h</strong></span>
       <input type="range" min={SPEED_LIMITS.cruise[0]} max={SPEED_LIMITS.cruise[1]} step="0.05" value={speed.cruise}
@@ -159,8 +159,14 @@
     </label>
     <div class="cam-foot">
       <span class="fc-muted small">Pour tous les animaux, en proportion de leur vitesse naturelle.</span>
-      <button class="link" onclick={() => onspeed({ ...DEFAULTS.speed })}>Valeurs par défaut</button>
+      <button class="link" onclick={() => onspeed({ ...DEFAULTS.speed, airmode: speed.airmode })}>Valeurs par défaut</button>
     </div>
+    {#if !walker}
+      <label class="check">
+        <input type="checkbox" checked={speed.airmode} onchange={(e) => onspeed({ ...speed, airmode: e.currentTarget.checked })} />
+        <span>Airmode <span class="fc-muted small">(pas de looping automatique ni de remise à plat : tant que « monter » ou « descendre » est appuyé, l'oiseau tourne son nez, jusqu'au tour complet)</span></span>
+      </label>
+    {/if}
   </section>
 
   <section class="camera stack" aria-label="Son">
@@ -174,6 +180,11 @@
       <span>Sons de la nature <strong>{Math.round(audio.nature * 100)} %</strong></span>
       <input type="range" min="0" max="1" step="0.05" value={audio.nature}
         oninput={(e) => onaudio({ ...audio, nature: +e.currentTarget.value })} />
+    </label>
+    <label class="range">
+      <span>{walker ? 'Bruits de pas' : "Battements d'ailes"} <strong>{Math.round(audio.effects * 100)} %</strong></span>
+      <input type="range" min="0" max="1" step="0.05" value={audio.effects}
+        oninput={(e) => onaudio({ ...audio, effects: +e.currentTarget.value })} />
     </label>
   </section>
 

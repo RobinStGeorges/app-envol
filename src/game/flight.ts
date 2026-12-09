@@ -62,6 +62,8 @@ export interface FlightParams {
   flapRate?: number;
   /** Courants ascendants : vitesse verticale de l'air (m/s) au point donné (thermiques). */
   lift?: (x: number, y: number, z: number) => number;
+  /** Pilotage « airmode » : l'assiette tourne tant qu'on appuie, sans looping automatique ni retour à plat. */
+  airmode?: boolean;
   /** Vitesse maximale (en plongée, en battant des ailes) en multiple de la croisière (2,2 par défaut). */
   maxFactor?: number;
   /** Animal terrestre (chat) : marche au sol ; `cruise` = vitesse de marche. */
@@ -179,7 +181,7 @@ export function step(
   const { mode, takeoff } = nextMode(s, c, p);
   let st: FlightState = { ...s, mode, landHeld: !!c.land };
   // Sortie de vol en plein looping (se poser, sur place) : assiette ramenée entre -π et π.
-  if (mode !== 'fly' && st.pitch > Math.PI) st.pitch -= Math.PI * 2;
+  if (mode !== 'fly' && Math.abs(st.pitch) > Math.PI) st.pitch = wrapAngle(st.pitch);
   if (takeoff) {
     // Envol : petit bond vers le haut, nez levé, vitesse reprise progressivement.
     st = { ...st, speed: p.cruise * 0.7, pitch: 0.35, y: st.y + (p.radius ?? 0.6) * 0.6, vy: 0, grounded: false };
@@ -202,7 +204,10 @@ function stepFly(s: FlightState, c: Controls, dt: number, p: FlightParams, groun
   // boundaryTurn > 0 = le centre est à gauche (yaw doit augmenter), soit un virage négatif.
   const turnInput = clamp1(c.turn);
   const pull = boundaryTurn(s, p.worldRadius, p.centerX, p.centerZ);
-  const effectiveTurn = clamp1(-pull + turnInput * (1 - Math.abs(pull)));
+  // Airmode, oiseau sur le dos (nez au-delà de la verticale) : il avance à l'envers de son cap, on inverse donc
+  // le virage pour que « droite » reste la droite de l'écran (et que le retour vers le centre marche encore).
+  const inverted = !!p.airmode && Math.cos(s.pitch) < 0;
+  const effectiveTurn = clamp1(-pull + turnInput * (1 - Math.abs(pull))) * (inverted ? -1 : 1);
   // Plus l'oiseau est lent, plus il vire serré (jusqu'à ×2,6) : indispensable pour passer une porte depuis un couloir.
   const slow = Math.min(1, Math.max(0, (p.cruise - s.speed) / (p.cruise * 0.65)));
   const turnRate = p.agility * (1 + 1.6 * slow);
@@ -216,9 +221,19 @@ function stepFly(s: FlightState, c: Controls, dt: number, p: FlightParams, groun
   const looping = s.pitch > MAX_PITCH + 0.02;
   const loopRate = 1.4 + 0.35 * p.agility; // rad/s : ~2,6 s le tour pour une mésange
   let pitch: number;
-  if ((c.climb > 0.9 && (looping || s.pitch >= MAX_PITCH * 0.93)) || (looping && s.pitch >= Math.PI / 2)) pitch = s.pitch + loopRate * dt;
-  else pitch = lerp(s.pitch, c.climb * MAX_PITCH, dt * PITCH_RATE * 2);
-  if (pitch >= Math.PI * 2) pitch -= Math.PI * 2; // tour complet : de nouveau à l'horizontale
+  if (p.airmode) {
+    // Airmode : l'assiette tourne à vitesse proportionnelle à l'appui, dans les deux sens, et reste où on la laisse.
+    pitch = wrapAngle((s.pitch > Math.PI ? s.pitch - Math.PI * 2 : s.pitch) + clamp1(c.climb) * loopRate * 1.15 * dt);
+  } else {
+    if ((c.climb > 0.9 && (looping || s.pitch >= MAX_PITCH * 0.93)) || (looping && s.pitch >= Math.PI / 2)) pitch = s.pitch + loopRate * dt;
+    else {
+      // Sortie de l'airmode en position quelconque : on revient vers [-π, π] avant le retour doux à plat.
+      const from = s.pitch > Math.PI ? s.pitch - Math.PI * 2 : s.pitch;
+      pitch = Math.abs(from) > Math.PI / 2 ? from + (Math.sign(from) * loopRate) * dt : lerp(from, c.climb * MAX_PITCH, dt * PITCH_RATE * 2);
+    }
+    if (pitch >= Math.PI * 2) pitch -= Math.PI * 2; // tour complet : de nouveau à l'horizontale
+    if (pitch <= -Math.PI * 2) pitch += Math.PI * 2; // idem, tour complet par l'avant (sortie d'airmode)
+  }
 
   // Les forces suivent la vitesse de croisière : une mésange (4,5 m/s) n'accélère pas comme un gypaète.
   const k = p.cruise / 12;

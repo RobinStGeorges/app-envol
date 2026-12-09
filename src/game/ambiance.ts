@@ -61,22 +61,32 @@ export function scaleFreq(root: number, mode: 'majeur' | 'mineur', deg: number):
 
 export interface Ambiance {
   /** Volumes 0..1 de la musique et des sons de nature. */
-  setVolumes(music: number, nature: number): void;
+  setVolumes(music: number, nature: number, effects?: number): void;
   /** Pause du jeu : on baisse le son (sans couper net). */
   setPaused(p: boolean): void;
   /** Onglet caché : on suspend tout. */
   setHidden(h: boolean): void;
   /** Heure (0 la nuit .. 1 le jour) et pluie (0..1) : oiseaux de jour, grillons, pluie. */
   setSky(daylight: number, rain: number): void;
+  /** Bruitages de l'animal joué (battements d'ailes, pas, réception de saut). */
+  sfx(e: Sfx): void;
+  /** Bourdonnement continu des ailes du colibri (0 = silence, 1 = plein). */
+  setHum(level: number): void;
   dispose(): void;
 }
+
+/** Bruitage ponctuel. `size` : envergure (oiseau) ou longueur (animal) en mètres ; `strength` 0..1. */
+export type Sfx =
+  | { kind: 'aile'; size: number; strength: number }
+  | { kind: 'patte'; size: number; strength: number; hard: boolean }
+  | { kind: 'reception'; size: number; strength: number; hard: boolean };
 
 type Ctx = AudioContext;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
 
 /** Démarre l'ambiance d'une carte. Renvoie null si le navigateur n'a pas la Web Audio API. */
-export function startAmbiance(decorId: string, volumes: { music: number; nature: number }): Ambiance | null {
+export function startAmbiance(decorId: string, volumes: { music: number; nature: number; effects?: number }): Ambiance | null {
   const AC: typeof AudioContext | undefined =
     typeof window === 'undefined' ? undefined : window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AC) return null;
@@ -102,19 +112,23 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
   master.gain.setTargetAtTime(1, ctx.currentTime, 1.2); // fondu d'entrée
   const natureBus = ctx.createGain();
   const musicBus = ctx.createGain();
+  // Bruitages de l'animal joué : bus à part, indépendant du niveau propre à chaque carte.
+  const sfxBus = ctx.createGain();
   natureBus.connect(master);
   musicBus.connect(master);
+  sfxBus.connect(master);
   const reverb = ctx.createConvolver();
   reverb.buffer = impulse(ctx, 3.2, 2.4);
   const reverbOut = ctx.createGain();
   reverbOut.gain.value = 0.5;
   reverb.connect(reverbOut).connect(master);
 
-  const applyVolumes = (m: number, n: number) => {
+  const applyVolumes = (m: number, n: number, e = 0.7) => {
     musicBus.gain.setTargetAtTime(0.42 * m * m, ctx.currentTime, 0.3);
     natureBus.gain.setTargetAtTime(n * n * recipe.level, ctx.currentTime, 0.3);
+    sfxBus.gain.setTargetAtTime(e * e, ctx.currentTime, 0.1);
   };
-  applyVolumes(volumes.music, volumes.nature);
+  applyVolumes(volumes.music, volumes.nature, volumes.effects);
 
   const noise = noiseBuffer(ctx, 4);
   /** Source de bruit en boucle (démarrage décalé au hasard pour éviter les répétitions synchrones). */
@@ -629,6 +643,34 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
   rainGain.gain.value = 0;
   rainSrc.connect(rainHp).connect(rainLp).connect(rainGain).connect(natureBus);
 
+  // --- Bourdonnement du colibri : ronflement grave + souffle modulé à la fréquence des battements.
+  const humGain = ctx.createGain();
+  humGain.gain.value = 0;
+  const humOsc = ctx.createOscillator();
+  humOsc.type = 'triangle';
+  humOsc.frequency.value = 85;
+  const humOsc2 = ctx.createOscillator();
+  humOsc2.type = 'sine';
+  humOsc2.frequency.value = 170;
+  const humOsc2g = ctx.createGain();
+  humOsc2g.gain.value = 0.4;
+  const humAir = noiseSource();
+  const humBp = ctx.createBiquadFilter();
+  humBp.type = 'bandpass';
+  humBp.frequency.value = 400;
+  humBp.Q.value = 0.8;
+  const humAirG = ctx.createGain();
+  humAirG.gain.value = 0.8;
+  const humLp = ctx.createBiquadFilter();
+  humLp.type = 'lowpass';
+  humLp.frequency.value = 900;
+  humOsc.connect(humLp);
+  humOsc2.connect(humOsc2g).connect(humLp);
+  humAir.connect(humBp).connect(humAirG).connect(humLp);
+  humLp.connect(humGain).connect(sfxBus);
+  humOsc.start();
+  humOsc2.start();
+
   let paused = false;
   let hidden = false;
   const refresh = () => {
@@ -636,6 +678,7 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
     else {
       void ctx.resume();
       master.gain.setTargetAtTime(paused ? 0.35 : 1, ctx.currentTime, 0.4);
+      if (paused) humGain.gain.setTargetAtTime(0, ctx.currentTime, 0.05); // pas de bourdonnement figé en pause
     }
   };
   // Certains navigateurs démarrent l'audio suspendu tant qu'on n'a pas touché l'écran.
@@ -648,6 +691,84 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
 
   return {
     setVolumes: applyVolumes,
+    sfx(e) {
+      if (paused || hidden || ctx.state !== 'running') return;
+      const t = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = noise;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      const p = ctx.createStereoPanner();
+      p.pan.value = rand(-0.08, 0.08);
+      if (e.kind === 'aile') {
+        // Battement : souffle de bruit filtré qui « balaie » vers le grave à l'abaissée. Plus l'oiseau est
+        // grand, plus le son est grave, long et ample ; un petit froissement de plumes en plus.
+        const span = Math.max(0.08, e.size);
+        const f = 1500 / (1 + span * 2.6);
+        const dur = 0.09 + span * 0.13;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = 0.9;
+        bp.frequency.setValueAtTime(f * 1.6, t);
+        bp.frequency.exponentialRampToValueAtTime(f * 0.6, t + dur);
+        const amp = (0.16 + 0.1 * Math.min(1, span)) * (0.5 + 0.5 * e.strength) * rand(0.85, 1.1);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(amp, t + dur * 0.3);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        src.connect(bp).connect(g);
+        if (span > 0.6) {
+          // Grands oiseaux : coup sourd de l'air brassé.
+          const o = ctx.createOscillator();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(70 / Math.sqrt(span), t);
+          o.frequency.exponentialRampToValueAtTime(40 / Math.sqrt(span), t + dur);
+          const og = ctx.createGain();
+          og.gain.setValueAtTime(0.0001, t);
+          og.gain.exponentialRampToValueAtTime(0.12 * e.strength, t + dur * 0.35);
+          og.gain.exponentialRampToValueAtTime(0.0001, t + dur * 1.1);
+          o.connect(og).connect(p);
+          o.start(t);
+          o.stop(t + dur * 1.2);
+        }
+        g.connect(p).connect(sfxBus);
+        src.start(t, Math.random() * 3, dur + 0.05);
+        return;
+      }
+      // Pas et réception : petit coup étouffé (coussinets) ; sur l'herbe un léger froissement, sur un sol dur
+      // (parquet, table, carrelage) un toc plus net.
+      const land = e.kind === 'reception';
+      const dur = land ? 0.16 : 0.06;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = e.hard ? (land ? 1400 : 2200) : land ? 700 : 900;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = e.hard ? 250 : 120;
+      const amp = (land ? 0.35 : 0.12) * (0.4 + 0.6 * e.strength) * (e.hard ? 1.2 : 1) * rand(0.75, 1.1);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(amp, t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(hp).connect(lp).connect(g).connect(p).connect(sfxBus);
+      src.start(t, Math.random() * 3, dur + 0.05);
+      if (!e.hard) {
+        // Herbe : froissement aigu très court.
+        const s2 = ctx.createBufferSource();
+        s2.buffer = noise;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = rand(3500, 5000);
+        bp.Q.value = 1.2;
+        const g2 = ctx.createGain();
+        g2.gain.setValueAtTime(0.0001, t);
+        g2.gain.exponentialRampToValueAtTime(amp * 0.35, t + 0.01);
+        g2.gain.exponentialRampToValueAtTime(0.0001, t + dur * 1.6);
+        s2.connect(bp).connect(g2).connect(p);
+        s2.start(t, Math.random() * 3, dur * 2);
+      }
+    },
+    setHum(level) {
+      humGain.gain.setTargetAtTime(0.05 * Math.max(0, Math.min(1, level)), ctx.currentTime, 0.06);
+    },
     setSky(daylight, rain) {
       if (!isNight) {
         dayK = Math.min(1, Math.max(0, (daylight - 0.15) / 0.5)) * (1 - 0.7 * rain);

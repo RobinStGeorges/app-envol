@@ -144,7 +144,7 @@
   // Ambiance sonore de la carte (synthétisée, aucun fichier) : démarre avec la partie (geste « choisir l'animal »).
   let ambiance: Ambiance | null = null;
   $effect(() => {
-    ambiance?.setVolumes(settings.audio.music, settings.audio.nature);
+    ambiance?.setVolumes(settings.audio.music, settings.audio.nature, settings.audio.effects);
   });
 
   onMount(() => {
@@ -165,6 +165,8 @@
       speed: settings.speed,
       monde: settings.monde,
       onSky: (sk) => ambiance?.setSky(sk.daylight, sk.rain),
+      onSfx: (e) => ambiance?.sfx(e),
+      onHum: (l) => ambiance?.setHum(l),
       onFrame: (st, above) => {
         altitude = above;
         if (st.mode !== mode) mode = st.mode;

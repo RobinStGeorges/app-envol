@@ -36,6 +36,8 @@ export interface MondeSettings {
 export interface SpeedSettings {
   cruise: number;
   max: number;
+  /** Pilotage « airmode » : pas de looping automatique ni de remise à plat, « monter / descendre » fait tourner l'assiette. */
+  airmode: boolean;
 }
 
 export const SPEED_LIMITS = { cruise: [0.3, 1.5], max: [1.1, 3] } as const;
@@ -43,6 +45,8 @@ export const SPEED_LIMITS = { cruise: [0.3, 1.5], max: [1.1, 3] } as const;
 export interface AudioSettings {
   music: number;
   nature: number;
+  /** Bruitages de l'animal joué : battements d'ailes, pas. */
+  effects: number;
 }
 
 export interface CameraSettings {
@@ -68,8 +72,8 @@ export const DEFAULTS: Settings = {
   graphics: 'auto',
   bindings: DEFAULT_BINDINGS,
   camera: { fov: 0, distance: 1.6, height: 12 },
-  audio: { music: 0.5, nature: 0.8 },
-  speed: { cruise: 1, max: 2.2 },
+  audio: { music: 0.5, nature: 0.8, effects: 0.7 },
+  speed: { cruise: 1, max: 2.2, airmode: false },
   monde: { cycle: true, meteo: true, faune: true },
 };
 
@@ -114,12 +118,20 @@ export function parseMonde(raw: unknown): MondeSettings {
 
 export function parseSpeed(raw: unknown): SpeedSettings {
   const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  return { cruise: clamp(v.cruise, SPEED_LIMITS.cruise, DEFAULTS.speed.cruise), max: clamp(v.max, SPEED_LIMITS.max, DEFAULTS.speed.max) };
+  return {
+    cruise: clamp(v.cruise, SPEED_LIMITS.cruise, DEFAULTS.speed.cruise),
+    max: clamp(v.max, SPEED_LIMITS.max, DEFAULTS.speed.max),
+    airmode: typeof v.airmode === 'boolean' ? v.airmode : DEFAULTS.speed.airmode,
+  };
 }
 
 export function parseAudio(raw: unknown): AudioSettings {
   const a = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
-  return { music: clamp(a.music, [0, 1], DEFAULTS.audio.music), nature: clamp(a.nature, [0, 1], DEFAULTS.audio.nature) };
+  return {
+    music: clamp(a.music, [0, 1], DEFAULTS.audio.music),
+    nature: clamp(a.nature, [0, 1], DEFAULTS.audio.nature),
+    effects: clamp(a.effects, [0, 1], DEFAULTS.audio.effects),
+  };
 }
 
 export function parseCamera(raw: unknown): CameraSettings {
