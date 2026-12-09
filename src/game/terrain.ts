@@ -54,19 +54,67 @@ export function quartierGround(x: number, z: number): number {
   return -0.8;
 }
 
+/** Bruit de valeur 2D (0..1), lisse et reproductible. */
+export function valueNoise(x: number, z: number): number {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fz * fz * (3 - 2 * fz);
+  const h = (a: number, b: number) => {
+    let n = Math.imul(a, 374761393) + Math.imul(b, 668265263);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  };
+  const a = h(ix, iz);
+  const b = h(ix + 1, iz);
+  const c = h(ix, iz + 1);
+  const d = h(ix + 1, iz + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+
+/** Plus haut sommet de la montagne (sous le plafond de vol). */
+export const MONTAGNE_MAX = CEILING - 14;
+
+/**
+ * Montagne : une vallée en prairie ondulée au centre (départ), entourée d'une couronne de crêtes
+ * (bruit « en arêtes » : sommets pointus, cols, combes), de plus en plus hautes vers le bord du monde.
+ */
+export function montagneHeight(x: number, z: number): number {
+  const r = Math.hypot(x, z);
+  let y = (valueNoise(x * 0.02 + 3, z * 0.02 - 7) - 0.5) * 7 + (valueNoise(x * 0.07, z * 0.07 + 2) - 0.5) * 1.6;
+  const t = Math.min(1, Math.max(0, (r - 42) / 120));
+  const m = t * t * (3 - 2 * t);
+  if (m > 0) {
+    let ridge = 0;
+    let amp = 1;
+    let f = 0.0085;
+    let norm = 0;
+    for (let o = 0; o < 4; o++) {
+      const n = valueNoise(x * f + 11 * o + 0.5, z * f - 5 * o + 0.5);
+      ridge += (1 - Math.abs(n * 2 - 1)) ** 2 * amp;
+      norm += amp;
+      amp *= 0.5;
+      f *= 2.1;
+    }
+    y += m * ((ridge / norm) * 92 + 10) + Math.max(0, r - 250) * 0.18;
+  }
+  // Au-delà du plafond, les sommets s'arrondissent au lieu d'être coupés net.
+  if (y > MONTAGNE_MAX - 20) y = MONTAGNE_MAX - 20 + 20 * Math.tanh((y - (MONTAGNE_MAX - 20)) / 20);
+  return y;
+}
+
 /** Hauteur du sol en (x, z). */
 export function heightAt(x: number, z: number, d: Pick<DecorSpec, 'id' | 'hills'>): number {
   if (d.id === 'maison') return quartierGround(x, z);
+  if (d.id === 'montagne') return montagneHeight(x, z);
   const h = d.hills;
   let y =
     Math.sin(x * 0.013) * Math.cos(z * 0.011) * h +
     Math.sin(x * 0.031 + 1.7) * Math.sin(z * 0.027 + 0.4) * h * 0.35 +
     Math.sin((x + z) * 0.06) * h * 0.08;
-  if (d.id === 'montagne') {
-    // Des sommets marqués en couronne, une vallée au centre.
-    const r = Math.hypot(x, z);
-    y = Math.abs(y) + Math.max(0, (r - 60) * 0.25);
-  } else if (d.id === 'mer') {
+  if (d.id === 'mer') {
     // La plage monte vers l'est (x > 0), la mer occupe l'ouest.
     y = y * 0.4 + x * 0.06 + 2;
   } else if (d.id === 'jardin') {

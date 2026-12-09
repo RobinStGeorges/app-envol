@@ -5,6 +5,8 @@ import * as THREE from 'three';
 import type { DecorSpec } from '../lib/catalog';
 import type { Colliders } from './colliders';
 import { CEILING, heightAt, mulberry32, seedOf, WORLD_RADIUS } from './terrain';
+import { buildMontagne } from './montagne';
+import { buildIbex } from './bouquetins';
 
 export type PropKind = 'conifer' | 'leafy' | 'rock';
 
@@ -39,12 +41,16 @@ export interface WorldInfo {
   wet?: (x: number, z: number) => boolean;
   /** Zones où ne pas faire pousser d'herbe (maison, rue…). */
   noGrass?: (x: number, z: number) => boolean;
+  /** Éléments vivants du décor (animaux, nuages), appelé à chaque image. */
+  update?: (dt: number, camera?: THREE.Camera) => void;
   dispose: () => void;
 }
 
 export interface BuildOptions {
   /** Construire les arbres/rochers low-poly (false en mode réaliste). */
   props: boolean;
+  /** Téléphone : un peu moins d'éléments. */
+  mobile?: boolean;
 }
 
 /** Emplacements reproductibles des éléments d'un décor généré (fonction pure). */
@@ -122,7 +128,7 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
 
   // Relief : un disque de terrain, en facettes (flatShading) pour le style low-poly.
   const size = WORLD_RADIUS * 2.6;
-  const seg = opts.props ? 96 : 192; // plus fin en mode réaliste (lissé)
+  const seg = opts.props ? (d.id === 'montagne' ? 128 : 96) : 192; // plus fin en mode réaliste (lissé), et pour les reliefs de montagne
   const geo = track(new THREE.PlaneGeometry(size, size, seg, seg));
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -144,7 +150,16 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
 
   // Mode réaliste : deux fois plus d'arbres (ils sont dessinés en instances, donc peu coûteux).
   const placements = decorPlacements(d, opts.props ? 1 : d.id === 'foret' ? 3 : 2);
-  if (opts.props) buildLowPolyProps(scene, placements, track);
+  const updaters: ((dt: number, camera?: THREE.Camera) => void)[] = [];
+  if (d.id === 'montagne' && opts.props) {
+    // Montagne en style standard : relief coloré, forêt, ciel et nuages dédiés (montagne.ts).
+    updaters.push(buildMontagne(scene, ground, track, { mobile: !!opts.mobile }).update);
+  } else if (opts.props) buildLowPolyProps(scene, placements, track);
+  if (d.id === 'montagne') {
+    // Bouquetins (les deux modes graphiques).
+    const groundOnly = (x: number, z: number) => heightAt(x, z, d);
+    updaters.push(buildIbex(scene, groundOnly, track, { perHerd: opts.mobile ? 4 : 5 }).update);
+  }
 
   if (d.night) {
     const rnd = mulberry32(seedOf(d.id) ^ 0x5eed);
@@ -174,6 +189,7 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
     water,
     noGrass: d.water ? (x, z) => heightAt(x, z, d) < 0.25 : undefined,
     wet: d.water ? (x, z) => heightAt(x, z, d) < -0.03 : undefined,
+    update: updaters.length ? (dt, camera) => updaters.forEach((u) => u(dt, camera)) : undefined,
     dispose: () => {
       for (const x of disposables) x.dispose();
       scene.clear();

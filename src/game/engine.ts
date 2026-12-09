@@ -53,7 +53,7 @@ export function cameraFor(wingspan: number) {
 export async function startEngine(o: EngineOptions): Promise<Engine> {
   const scene = new THREE.Scene();
   const realistic = !!o.realistic;
-  const props = { props: !realistic };
+  const props = { props: !realistic, mobile: o.detail === 'mobile' };
   let world: WorldInfo;
   if (o.decor.model === 'maison') {
     // Chargé à la demande : le modèle de la maison (~700 Ko) n'est téléchargé que pour cette carte.
@@ -228,6 +228,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       bird.root.rotation.set(state.pitch, state.yaw, state.roll);
       bird.animate(state, c.flap || (!!c.hover && !o.bird.canHover)); // en freinant, l'oiseau bat des ailes
       placeCamera(dt);
+      world.update?.(dt, camera);
       fx?.update(dt, state);
       o.onFrame?.(state, state.y - groundAt(state.x, state.z));
     }
