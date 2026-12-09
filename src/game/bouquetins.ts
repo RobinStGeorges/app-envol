@@ -4,6 +4,7 @@
 //   - dessin : un groupe par animal (corps, cou, tête, cornes annelées, barbiche, pattes articulées).
 import * as THREE from 'three';
 import { mulberry32 } from './terrain';
+import { addDetail } from './detail';
 
 export type IbexMode = 'marche' | 'pause' | 'broute';
 
@@ -198,7 +199,8 @@ function sharedParts(track: <T extends { dispose(): void }>(x: T) => T) {
     geo.computeVertexNormals();
     return track(geo);
   };
-  const lam = (c: string) => track(new THREE.MeshLambertMaterial({ color: c, flatShading: true }));
+  // Pelage et cornes : léger grain (détail de surface partagé).
+  const lam = (c: string) => track(addDetail(new THREE.MeshLambertMaterial({ color: c, flatShading: true }), { kind: 'feuillage', strength: 0.6 }));
   return {
     g: {
       capsule: track(new THREE.CapsuleGeometry(1, 1, 3, 7)),

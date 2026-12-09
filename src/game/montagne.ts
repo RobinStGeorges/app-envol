@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { montagneHeight, mulberry32, valueNoise, WORLD_RADIUS } from './terrain';
+import { addDetail } from './detail';
 
 /** Limite des arbres (m) et altitude des neiges (m). */
 export const TREE_LINE = 48;
@@ -261,7 +262,11 @@ export function buildMontagne(
     track(g);
     const list = props.filter((p) => p.kind === kind);
     if (!list.length) continue;
-    const mat = track(new THREE.MeshLambertMaterial({ color: base, vertexColors: kind !== 'rocher', flatShading: true }));
+    const mat = track(
+      addDetail(new THREE.MeshLambertMaterial({ color: base, vertexColors: kind !== 'rocher', flatShading: true }), {
+        kind: kind === 'rocher' ? 'roche' : 'feuillage',
+      }),
+    );
     const inst = new THREE.InstancedMesh(g, mat, list.length);
     list.forEach((p, i) => {
       dummy.position.set(p.x, p.y - (kind === 'rocher' ? 0.15 * p.s : 0.2), p.z);

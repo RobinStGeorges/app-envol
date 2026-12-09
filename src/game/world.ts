@@ -7,6 +7,7 @@ import type { Colliders } from './colliders';
 import { CEILING, heightAt, mulberry32, seedOf, WORLD_RADIUS } from './terrain';
 import { buildMontagne } from './montagne';
 import { buildIbex } from './bouquetins';
+import { addDetail } from './detail';
 
 export type PropKind = 'conifer' | 'leafy' | 'rock';
 
@@ -76,9 +77,10 @@ export function decorPlacements(d: DecorSpec, factor = 1): Placement[] {
 
 /** Arbres et rochers low-poly (style standard). */
 export function buildLowPolyProps(scene: THREE.Scene, list: Placement[], track: <T extends { dispose(): void }>(x: T) => T) {
-  const trunkMat = track(new THREE.MeshLambertMaterial({ color: '#6b4a2e', flatShading: true }));
+  const trunkMat = track(addDetail(new THREE.MeshLambertMaterial({ color: '#6b4a2e', flatShading: true }), { kind: 'roche', strength: 0.7 }));
   const mats = new Map<string, THREE.Material>();
-  const mat = (c: string) => mats.get(c) ?? (mats.set(c, track(new THREE.MeshLambertMaterial({ color: c, flatShading: true }))), mats.get(c)!);
+  const mat = (c: string) =>
+    mats.get(c) ?? (mats.set(c, track(addDetail(new THREE.MeshLambertMaterial({ color: c, flatShading: true }), { kind: 'feuillage' }))), mats.get(c)!);
   const cone = track(new THREE.ConeGeometry(1, 1, 6));
   const ball = track(new THREE.IcosahedronGeometry(1, 0));
   const trunk = track(new THREE.CylinderGeometry(0.25, 0.35, 1, 5));
@@ -135,6 +137,8 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
   for (let i = 0; i < pos.count; i++) pos.setY(i, heightAt(pos.getX(i), pos.getZ(i), d));
   geo.computeVertexNormals();
   const groundMat = track(new THREE.MeshLambertMaterial({ color: d.ground, flatShading: true }));
+  // Style standard : grain d'herbe, taches, strates sur les pentes (le mode réaliste remplace ce matériau).
+  if (opts.props) addDetail(groundMat, { kind: 'sol' });
   const ground = new THREE.Mesh(geo, groundMat);
   scene.add(ground);
 
