@@ -73,8 +73,8 @@
       const touch = coarse && !padConnected;
       if (swinging)
         return touch
-          ? 'Au bout du fil · haut/bas : remonter / descendre · gauche/droite : élan · 🕸️ lâcher'
-          : `Au bout du fil · ${keyFor('up')} / ${keyFor('down')} remonter / descendre · gauche/droite élan · clic droit ou ${keyFor('land')} lâcher`;
+          ? 'Au bout du fil · 🐾 maintenu : remonter · bas : descendre · gauche/droite : élan · 🕸️ lâcher'
+          : `Au bout du fil · ${keyFor('flap')} (maintenu) remonter · ${keyFor('down')} descendre · gauche/droite élan · clic droit ou ${keyFor('land')} lâcher`;
       return walkHint
         ? touch
           ? 'Glisse pour marcher, même sur les murs · 🕸️ tirer le fil vers où tu regardes · 🐾 sauter'

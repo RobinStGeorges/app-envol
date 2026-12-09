@@ -5,7 +5,7 @@
 //   - en l'air (mode « fly ») : chute libre avec un peu de contrôle, ou balancier au bout de son fil ;
 //   - fil : un appui le tire vers le point visé (portée WEB.range), un autre appui le lâche (il reste accroché
 //     même quand elle se pose, comme le fil de sécurité des vraies araignées). Au bout du fil,
-//     haut / bas remonte ou redescend le long du fil, gauche / droite donne de l'élan sur le côté. Si elle
+//     saut (maintenu) ou haut remonte le long du fil, bas le redescend, gauche / droite donne de l'élan sur le côté. Si elle
 //     marche avec un fil accroché, elle « déroule » de la soie : en sautant d'une table, elle reste pendue.
 // Fonctions pures (testées) ; le modèle 3D est en bas du fichier.
 import * as THREE from 'three';
@@ -19,6 +19,8 @@ export const WEB = {
   range: 15,
   /** Vitesse pour remonter / dérouler le fil (m/s). */
   reel: 1.6,
+  /** Remontée du fil avec la touche de saut maintenue (m/s). */
+  reelJump: 2.4,
   /** Longueur minimale du fil (m). */
   minRope: 0.04,
   /** Hauteur d'un saut (m). */
@@ -127,8 +129,9 @@ export function stepSpider(s: FlightState, c: Controls, dt: number, p: FlightPar
     f = tangent(rotateAround(f, [0, 1, 0], -(c.turn || 0) * p.agility * dt), [0, 1, 0]);
     v = add(v, [0, -G, 0], dt);
     if (anchor) {
-      // Au bout du fil : haut/bas remonte ou déroule, gauche/droite donne de l'élan sur le côté.
-      rope = Math.max(WEB.minRope, Math.min(WEB.range * 1.5, rope - (c.climb || 0) * WEB.reel * dt));
+      // Au bout du fil : saut (maintenu) ou haut remonte le fil, bas le déroule, gauche/droite donne de l'élan.
+      const reel = c.flap ? Math.max(WEB.reelJump, (c.climb || 0) * WEB.reel) : (c.climb || 0) * WEB.reel;
+      rope = Math.max(WEB.minRope, Math.min(WEB.range * 1.5, rope - reel * dt));
       const right = norm(cross(f, [0, 1, 0]));
       v = add(v, right, (c.turn || 0) * WEB.swing * dt);
       v = add(v, f, (c.hover ? 1 : 0) * WEB.swing * dt);

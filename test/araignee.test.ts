@@ -119,3 +119,20 @@ describe('araignée', () => {
     expect(s.y).toBeGreaterThan(0.3); // pendue (ou accrochée au flanc de la table), pas au sol
   });
 });
+
+describe('araignée : saut et fil', () => {
+  it('avec un fil, la touche de saut fait sauter puis remonter le fil tant qu’elle est maintenue', () => {
+    let s = start(0, 0, 0);
+    s = step(s, C({ land: true, aim: [0, 1, 0] }), 1 / 60, P); // fil au plafond (2,5 m) juste au-dessus
+    s = run(s, C(), 0.05);
+    const rope0 = s.rope!;
+    s = run(s, C({ flap: true }), 1); // appui maintenu : saut puis remontée
+    expect(s.mode).toBe('fly');
+    expect(s.rope!).toBeLessThan(rope0 - 2);
+    expect(s.y).toBeGreaterThan(2);
+    // Relâché : elle reste pendue là.
+    const y = s.y;
+    s = run(s, C(), 1);
+    expect(Math.abs(s.y - y)).toBeLessThan(0.1);
+  });
+});
