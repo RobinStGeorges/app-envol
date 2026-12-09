@@ -122,3 +122,34 @@ describe('images d’aperçu des menus', () => {
     }
   });
 });
+
+import { parseAudio } from '../src/lib/settings';
+import { recipeFor, scaleFreq } from '../src/game/ambiance';
+
+describe('ambiance sonore', () => {
+  it('volumes par défaut, bornés', () => {
+    expect(parseSettings(null).audio).toEqual({ music: 0.5, nature: 0.8 });
+    expect(parseAudio({ music: 3, nature: -1 })).toEqual({ music: 1, nature: 0 });
+  });
+  it('chaque carte a ses sons : vent et buses en montagne, vagues et mouettes à la mer, oiseaux et voitures à la maison', () => {
+    expect(recipeFor('montagne').layers).toMatchObject({ vent: expect.any(Number), buse: expect.any(Number) });
+    expect(recipeFor('mer').layers).toMatchObject({ vagues: expect.any(Number), mouettes: expect.any(Number) });
+    expect(recipeFor('maison').layers).toMatchObject({ oiseaux: expect.any(Number), voiture: expect.any(Number) });
+    for (const d of DECORS) expect(Object.keys(recipeFor(d.id).layers).length).toBeGreaterThan(1);
+  });
+  it('gamme pentatonique : octave juste', () => {
+    expect(scaleFreq(220, 'majeur', 5)).toBeCloseTo(440);
+    expect(scaleFreq(220, 'majeur', 0)).toBeCloseTo(220);
+  });
+});
+
+import { parseSpeed } from '../src/lib/settings';
+describe('vitesses réglables', () => {
+  it('défauts et bornes', () => {
+    expect(parseSettings(null).speed).toEqual({ cruise: 1, max: 2.2 });
+    expect(parseSpeed({ cruise: 0.01, max: 9 })).toEqual({ cruise: 0.3, max: 3 });
+  });
+  it('les oiseaux dessinés ont leur longueur réelle renseignée', () => {
+    for (const b of BIRDS.filter((x) => !x.walker)) expect(b.length, b.id).toBeGreaterThan(0);
+  });
+});

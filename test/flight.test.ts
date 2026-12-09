@@ -93,3 +93,14 @@ describe('bord du monde', () => {
     expect(Math.hypot(s.x, s.z)).toBeLessThan(300);
   });
 });
+
+describe('vitesse maximale réglable', () => {
+  it('en piqué, la vitesse plafonne à maxFactor × croisière', async () => {
+    const { step, initialState } = await import('../src/game/flight');
+    const p = { cruise: 7, agility: 3, worldRadius: 1000, ceiling: 500, maxFactor: 1.3 };
+    let s = { ...initialState(0), y: 400, speed: 7 };
+    for (let i = 0; i < 600; i++) s = step(s, { turn: 0, climb: -1, flap: true }, 1 / 60, p);
+    expect(s.speed).toBeLessThanOrEqual(7 * 1.3 + 1e-6);
+    expect(s.speed).toBeGreaterThan(7 * 1.2);
+  });
+});

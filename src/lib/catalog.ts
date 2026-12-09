@@ -31,6 +31,8 @@ export interface BirdSpec {
   };
   /** Envergure réelle en mètres : fixe la taille de l'oiseau dans le monde, la caméra et le champ de vision. */
   wingspan: number;
+  /** Longueur réelle du bec au bout de la queue (m), pour les oiseaux dessinés sans modèle Blender. */
+  length?: number;
   /** Vitesse de croisière (m/s) et agilité (vitesse de virage, rad/s). */
   speed: number;
   agility: number;
@@ -87,19 +89,20 @@ export const BIRDS: readonly BirdSpec[] = [
     name: 'Colibri',
     colors: { back: '#2f9a5e', belly: '#e9e6dc', wings: '#3b4440', beak: '#1b1b1b', head: '#2f9a5e', throat: '#c8102e', chest: '#f2efe6', primaries: '#2c302e', tail: '#2a5e45', legs: '#2a2a2a' },
     wingspan: 0.11,
+    length: 0.085,
     speed: 7,
     agility: 3.6,
     shape: { wing: 1.1, tail: 0.75, beak: 3.2, head: 1.05 },
     canHover: true,
     flapRate: 4,
   },
-  { id: 'mesange', model: 'mesange', name: 'Mésange bleue', colors: { back: '#7d9b4a', belly: '#f1d23a', wings: '#3f78c9', beak: '#2b2b2b', head: '#3f78c9', cap: '#2f6fd0', face: '#f6f6f2', mask: '#1d2340', throat: '#1d2340', primaries: '#2b4f8a', wingBar: '#f2f2ee', tail: '#3a6cb8', legs: '#5d6c80' }, wingspan: 0.19, speed: 4.5, agility: 2.9 },
-  { id: 'rougegorge', name: 'Rouge-gorge', colors: { back: '#86704f', belly: '#ece6da', wings: '#7a6243', beak: '#2b2b2b', head: '#86704f', face: '#e0662f', throat: '#e0662f', chest: '#e0662f', primaries: '#5e4a33', legs: '#7a5a44' }, wingspan: 0.21, speed: 4.5, agility: 2.8 },
-  { id: 'hirondelle', name: 'Hirondelle', colors: { back: '#1c2b5c', belly: '#f3ece0', wings: '#18213f', beak: '#1a1a1a', head: '#1c2b5c', face: '#1c2b5c', throat: '#a8322a', primaries: '#11172b', tail: '#141d3b', legs: '#2a2a2a' }, wingspan: 0.3, speed: 9, agility: 3, shape: { wing: 1.15, tail: 1.6, fork: 0.8 } },
-  { id: 'pie', name: 'Pie bavarde', colors: { back: '#15171c', belly: '#f6f6f6', wings: '#1f3f6e', beak: '#111111', head: '#15171c', throat: '#15171c', chest: '#15171c', primaries: '#f2f2f2', wingBar: '#f6f6f6', tail: '#1d4a4a', legs: '#151515' }, wingspan: 0.55, speed: 7, agility: 2.3, shape: { tail: 2.1 } },
-  { id: 'hulotte', name: 'Chouette hulotte', colors: { back: '#7f5f45', belly: '#cfb08c', wings: '#6e5139', beak: '#d8c79a', head: '#7f5f45', face: '#c9ab88', primaries: '#5a4230', wingBar: '#b89a78', legs: '#c9b79a' }, wingspan: 0.95, speed: 6, agility: 1.9, shape: { head: 1.5, disc: true, hooked: true, tail: 0.8 } },
-  { id: 'buse', name: 'Buse variable', colors: { back: '#5f4128', belly: '#eadfca', wings: '#5a3d25', beak: '#3a3a3a', head: '#6b4a2e', chest: '#7a5636', primaries: '#2e2219', tail: '#8a6a4a', legs: '#e3b938' }, wingspan: 1.2, speed: 10, agility: 1.5, shape: { wing: 1.15, fingers: true, hooked: true } },
-  { id: 'gypaete', model: 'gypaete', name: 'Gypaète barbu', colors: { back: '#3a3d42', belly: '#d98a4a', wings: '#2c2f34', beak: '#8f8a80', head: '#ead9b8', face: '#ead9b8', mask: '#111111', chest: '#d98a4a', primaries: '#1e2024', tail: '#2c2f34', legs: '#8a8a88' }, wingspan: 2.7, speed: 13, agility: 1.1, shape: { wing: 1.35, tail: 1.7, fingers: true, hooked: true } },
+  { id: 'mesange', model: 'mesange', name: 'Mésange bleue', colors: { back: '#7d9b4a', belly: '#f1d23a', wings: '#3f78c9', beak: '#2b2b2b', head: '#3f78c9', cap: '#2f6fd0', face: '#f6f6f2', mask: '#1d2340', throat: '#1d2340', primaries: '#2b4f8a', wingBar: '#f2f2ee', tail: '#3a6cb8', legs: '#5d6c80' }, wingspan: 0.19, length: 0.115, speed: 4.5, agility: 2.9 },
+  { id: 'rougegorge', name: 'Rouge-gorge', colors: { back: '#86704f', belly: '#ece6da', wings: '#7a6243', beak: '#2b2b2b', head: '#86704f', face: '#e0662f', throat: '#e0662f', chest: '#e0662f', primaries: '#5e4a33', legs: '#7a5a44' }, wingspan: 0.21, length: 0.14, speed: 4.5, agility: 2.8 },
+  { id: 'hirondelle', name: 'Hirondelle', colors: { back: '#1c2b5c', belly: '#f3ece0', wings: '#18213f', beak: '#1a1a1a', head: '#1c2b5c', face: '#1c2b5c', throat: '#a8322a', primaries: '#11172b', tail: '#141d3b', legs: '#2a2a2a' }, wingspan: 0.3, length: 0.19, speed: 9, agility: 3, shape: { wing: 1.15, tail: 1.6, fork: 0.8 } },
+  { id: 'pie', name: 'Pie bavarde', colors: { back: '#15171c', belly: '#f6f6f6', wings: '#1f3f6e', beak: '#111111', head: '#15171c', throat: '#15171c', chest: '#15171c', primaries: '#f2f2f2', wingBar: '#f6f6f6', tail: '#1d4a4a', legs: '#151515' }, wingspan: 0.55, length: 0.45, speed: 7, agility: 2.3, shape: { tail: 2.1 } },
+  { id: 'hulotte', name: 'Chouette hulotte', colors: { back: '#7f5f45', belly: '#cfb08c', wings: '#6e5139', beak: '#d8c79a', head: '#7f5f45', face: '#c9ab88', primaries: '#5a4230', wingBar: '#b89a78', legs: '#c9b79a' }, wingspan: 0.95, length: 0.38, speed: 6, agility: 1.9, shape: { head: 1.5, disc: true, hooked: true, tail: 0.8 } },
+  { id: 'buse', name: 'Buse variable', colors: { back: '#5f4128', belly: '#eadfca', wings: '#5a3d25', beak: '#3a3a3a', head: '#6b4a2e', chest: '#7a5636', primaries: '#2e2219', tail: '#8a6a4a', legs: '#e3b938' }, wingspan: 1.2, length: 0.54, speed: 10, agility: 1.5, shape: { wing: 1.15, fingers: true, hooked: true } },
+  { id: 'gypaete', model: 'gypaete', name: 'Gypaète barbu', colors: { back: '#3a3d42', belly: '#d98a4a', wings: '#2c2f34', beak: '#8f8a80', head: '#ead9b8', face: '#ead9b8', mask: '#111111', chest: '#d98a4a', primaries: '#1e2024', tail: '#2c2f34', legs: '#8a8a88' }, wingspan: 2.7, length: 1.1, speed: 13, agility: 1.1, shape: { wing: 1.35, tail: 1.7, fingers: true, hooked: true } },
   {
     id: 'chat',
     model: 'chat',

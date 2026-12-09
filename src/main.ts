@@ -15,3 +15,6 @@ initFamille({
 initTheme();
 
 mount(App, { target: document.getElementById('app')! });
+
+// Ancien cache des cartes (non versionné, pouvait resservir une ancienne carte) : remplacé par « envol-cartes-v2 ».
+if (typeof caches !== 'undefined') void caches.delete('envol-cartes').catch(() => {});

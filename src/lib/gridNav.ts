@@ -1,4 +1,5 @@
 // Déplacement d'un curseur dans une grille de cartes à la croix de la manette (ou aux flèches).
+import { assetUrl } from './assets';
 import { XBOX } from './controls';
 
 /** Nouvel indice après un appui (croix) dans une grille de `cols` colonnes ; inchangé si le bouton n'est pas une direction. */
@@ -20,4 +21,4 @@ export function gridMoveKey(index: number, code: string, count: number, cols = 2
 }
 
 /** Image d'aperçu d'une carte ou d'un oiseau (générées par scripts/apercus.py). */
-export const apercu = (kind: 'decor' | 'oiseau', id: string) => `${import.meta.env.BASE_URL}apercus/${kind}-${id}.webp`;
+export const apercu = (kind: 'decor' | 'oiseau', id: string) => assetUrl(`apercus/${kind}-${id}.webp`);

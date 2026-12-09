@@ -1,11 +1,30 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { VitePWA } from 'vite-plugin-pwa';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+
+// Empreinte de chaque carte, modèle d'oiseau et image d'aperçu : ajoutée à l'adresse (?v=…) pour qu'une
+// nouvelle version soit téléchargée tout de suite, au lieu de resservir une fois l'ancienne depuis le cache.
+function assetVersions(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const dir of ['cartes', 'oiseaux', 'apercus']) {
+    let files: string[] = [];
+    try {
+      files = readdirSync(`public/${dir}`);
+    } catch {
+      continue;
+    }
+    for (const f of files) out[`${dir}/${f}`] = createHash('sha1').update(readFileSync(`public/${dir}/${f}`)).digest('hex').slice(0, 10);
+  }
+  return out;
+}
 
 // L'app est servie sous https://lepetitperchoir.fr/envol/ par le routeur du portail.
 // En dev, http://localhost:5183/envol/sandbox.html ouvre le bac à sable de vol (sans connexion).
 export default defineConfig({
   base: '/envol/',
+  define: { __ASSET_VERSIONS__: JSON.stringify(assetVersions()) },
   server: { port: 5183, strictPort: true },
   preview: { port: 5183 },
   plugins: [
@@ -30,8 +49,10 @@ export default defineConfig({
           },
           {
             urlPattern: /\/envol\/(cartes|oiseaux|apercus)\//,
-            handler: 'StaleWhileRevalidate',
-            options: { cacheName: 'envol-cartes', cacheableResponse: { statuses: [0, 200] } },
+            // Adresses versionnées (?v=empreinte) : une version donnée ne change jamais, on la garde ;
+            // les anciennes versions sont évincées au-delà de 80 fichiers.
+            handler: 'CacheFirst',
+            options: { cacheName: 'envol-cartes-v2', cacheableResponse: { statuses: [0, 200] }, expiration: { maxEntries: 80 } },
           },
         ],
       },

@@ -348,6 +348,7 @@ export function buildBird(b: BirdSpec): BirdModel {
     wrist: THREE.Group;
   }
   const wings: Wing[] = [];
+  const mirrors: THREE.Group[] = [];
   for (const side of [-1, 1]) {
     const mirror = new THREE.Group();
     mirror.scale.x = side; // aile gauche = miroir de la droite
@@ -359,6 +360,7 @@ export function buildBird(b: BirdSpec): BirdModel {
     shoulder.add(new THREE.Mesh(armGeo, armMat), new THREE.Mesh(boneGeo, boneMat), wrist);
     mirror.add(shoulder);
     body.add(mirror);
+    mirrors.push(mirror);
     wings.push({ shoulder, wrist });
   }
 
@@ -387,7 +389,27 @@ export function buildBird(b: BirdSpec): BirdModel {
   body.add(legs);
 
   // Taille réelle : l'envergure du modèle devient celle de l'oiseau (11 cm pour un colibri, 2,7 m pour un gypaète).
-  root.scale.setScalar(b.wingspan / modelWingspan(wingK));
+  const s = b.wingspan / modelWingspan(wingK);
+  root.scale.setScalar(s);
+  // Longueur réelle (bec → queue) : le corps est mis à l'échelle à part, les ailes gardent l'envergure.
+  // Sans ça, une chouette ou une buse avait le corps d'une oie (proportions d'un passereau).
+  if (b.length) {
+    // Quelques passes : raccourcir le corps rapproche les épaules, on recale alors l'envergure, etc.
+    const box = new THREE.Box3();
+    for (let pass = 0; pass < 4; pass++) {
+      root.updateMatrixWorld(true);
+      box.makeEmpty();
+      for (const c of body.children) if (!mirrors.includes(c as THREE.Group)) box.expandByObject(c);
+      const k = b.length / Math.max(1e-4, box.max.z - box.min.z);
+      for (const c of body.children) {
+        c.position.multiplyScalar(k);
+        if (!mirrors.includes(c as THREE.Group)) c.scale.multiplyScalar(k);
+      }
+      root.updateMatrixWorld(true);
+      const span = new THREE.Box3().setFromObject(root);
+      root.scale.multiplyScalar(b.wingspan / Math.max(1e-4, span.max.x - span.min.x));
+    }
+  }
 
   /** Pose d'une aile : élévation de l'épaule, flexion du poignet, balayage avant/arrière, torsion. */
   // Aile repliée : envergure vers l'arrière, bord d'attaque vers le haut, à plat contre le flanc.

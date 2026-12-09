@@ -19,6 +19,22 @@ export interface Settings {
   bindings: Bindings;
   /** Caméra : écart au champ de vision par défaut de l'oiseau (degrés), distance (× la distance par défaut) et hauteur (angle au-dessus du dos de l'oiseau, degrés). */
   camera: CameraSettings;
+  /** Volumes (0..1) : musique d'ambiance et sons de nature de chaque carte. */
+  audio: AudioSettings;
+  /** Vitesses de vol : croisière (× la vitesse naturelle de l'oiseau) et maximum (× la croisière). */
+  speed: SpeedSettings;
+}
+
+export interface SpeedSettings {
+  cruise: number;
+  max: number;
+}
+
+export const SPEED_LIMITS = { cruise: [0.3, 1.5], max: [1.1, 3] } as const;
+
+export interface AudioSettings {
+  music: number;
+  nature: number;
 }
 
 export interface CameraSettings {
@@ -44,6 +60,8 @@ export const DEFAULTS: Settings = {
   graphics: 'auto',
   bindings: DEFAULT_BINDINGS,
   camera: { fov: 0, distance: 1.6, height: 12 },
+  audio: { music: 0.5, nature: 0.8 },
+  speed: { cruise: 1, max: 2.2 },
 };
 
 /** Faut-il activer les graphismes réalistes ? Jamais sur téléphone (trop lourd). */
@@ -73,7 +91,19 @@ export function parseSettings(raw: unknown): Settings {
     graphics: o.graphics === 'standard' || o.graphics === 'realiste' ? o.graphics : 'auto',
     bindings: parseBindings(o.bindings),
     camera: parseCamera(o.camera),
+    audio: parseAudio(o.audio),
+    speed: parseSpeed(o.speed),
   };
+}
+
+export function parseSpeed(raw: unknown): SpeedSettings {
+  const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return { cruise: clamp(v.cruise, SPEED_LIMITS.cruise, DEFAULTS.speed.cruise), max: clamp(v.max, SPEED_LIMITS.max, DEFAULTS.speed.max) };
+}
+
+export function parseAudio(raw: unknown): AudioSettings {
+  const a = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  return { music: clamp(a.music, [0, 1], DEFAULTS.audio.music), nature: clamp(a.nature, [0, 1], DEFAULTS.audio.nature) };
 }
 
 export function parseCamera(raw: unknown): CameraSettings {

@@ -56,6 +56,8 @@ export interface FlightParams {
   wingspan?: number;
   /** Vitesse de battement relative (colibri : très rapide). */
   flapRate?: number;
+  /** Vitesse maximale (en plongée, en battant des ailes) en multiple de la croisière (2,2 par défaut). */
+  maxFactor?: number;
   /** Animal terrestre (chat) : marche au sol ; `cruise` = vitesse de marche. */
   walker?: boolean;
   /** Zones interdites au marcheur (eau). */
@@ -222,7 +224,7 @@ function stepFly(s: FlightState, c: Controls, dt: number, p: FlightParams, groun
   speed += -Math.sin(pitch) * G * k * dt; // gravité le long de la trajectoire
   if (c.flap) speed += p.cruise * 0.9 * dt;
   speed = braking ? lerp(speed, p.cruise * 0.2, dt * 3) : lerp(speed, p.cruise, dt * 0.35); // tend vers la croisière
-  speed = Math.max(p.cruise * (braking ? 0.2 : 0.35), Math.min(p.cruise * 2.2, speed));
+  speed = Math.max(p.cruise * (braking ? 0.2 : 0.35), Math.min(p.cruise * (p.maxFactor ?? 2.2), speed));
 
   const horiz = Math.cos(pitch) * speed;
   let y = s.y + Math.sin(pitch) * speed * dt;
@@ -301,7 +303,7 @@ const TAU = Math.PI * 2;
  * Monte tout seul les marches basses (escaliers) ; pour une table ou un meuble, il faut sauter.
  */
 function stepWalk(s: FlightState, c: Controls, dt: number, p: FlightParams, groundAt: (x: number, z: number) => number): FlightState {
-  const runSpeed = p.cruise * WALK.run;
+  const runSpeed = p.cruise * WALK.run * ((p.maxFactor ?? 2.2) / 2.2);
   const fwd = clamp1(c.climb);
   const running = !!c.hover && fwd > 0.1;
   const target = fwd > 0 ? fwd * (running ? runSpeed : p.cruise) : fwd * p.cruise * WALK.back;

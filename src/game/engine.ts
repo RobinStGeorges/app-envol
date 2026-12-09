@@ -1,5 +1,6 @@
 // Boucle de jeu : rendu Three.js + simulation de vol + caméra qui suit l'oiseau.
 // Tout est à l'échelle réelle (mètres) : une mésange de 19 cm d'envergure voit le monde « en grand ».
+import { assetUrl } from '../lib/assets';
 import * as THREE from 'three';
 import type { BirdSpec, DecorSpec } from '../lib/catalog';
 import type { Controls } from '../lib/controls';
@@ -21,6 +22,8 @@ export interface EngineOptions {
   onFps?: (fps: number) => void;
   /** Réglages de caméra du joueur (champ de vision en plus/moins, distance multipliée). */
   camera?: { fov: number; distance: number; height?: number };
+  /** Vitesses du joueur : croisière (× la vitesse naturelle de l'oiseau) et maximum (× la croisière). */
+  speed?: { cruise: number; max: number };
   /** Facultatif : reçoit l'état à chaque image (HUD, sons, vibrations…). */
   onFrame?: (s: FlightState, aboveGround: number) => void;
 }
@@ -31,6 +34,8 @@ export interface Engine {
   readonly paused: boolean;
   /** Change le champ de vision et la distance de la caméra (effet immédiat, même en pause). */
   setCamera(c: { fov: number; distance: number; height?: number }): void;
+  /** Change la vitesse de croisière et la vitesse maximale (effet immédiat). */
+  setSpeed(v: { cruise: number; max: number }): void;
   dispose(): void;
 }
 
@@ -86,7 +91,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   if (o.bird.walker) {
     // Animal terrestre (chat) : modèle Blender + fourrure en coques, pas d'oiseau de secours.
     const { loadGltfChat } = await import('./gltfChat');
-    bird = await loadGltfChat(o.bird, `${import.meta.env.BASE_URL}oiseaux/${o.bird.model}-${o.detail ?? 'pc'}.glb`, {
+    bird = await loadGltfChat(o.bird, assetUrl(`oiseaux/${o.bird.model}-${o.detail ?? 'pc'}.glb`), {
       radius: cam.radius,
       detail: o.detail ?? 'pc',
     });
@@ -94,7 +99,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   if (o.bird.model && !o.bird.walker) {
     try {
       const { loadGltfBird } = await import('./gltfBird');
-      const url = `${import.meta.env.BASE_URL}oiseaux/${o.bird.model}-${o.detail ?? 'pc'}.glb`;
+      const url = assetUrl(`oiseaux/${o.bird.model}-${o.detail ?? 'pc'}.glb`);
       const detailed = await loadGltfBird(o.bird, url);
       bird.dispose();
       bird = detailed;
@@ -124,7 +129,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const groundAt = world.groundAt;
   const colliders = world.colliders;
   const params = {
-    cruise: o.bird.speed,
+    cruise: o.bird.speed * (o.speed?.cruise ?? 1),
+    maxFactor: o.speed?.max ?? 2.2,
     agility: o.bird.agility,
     worldRadius: world.radius,
     centerX: world.centerX,
@@ -280,6 +286,10 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     setCamera(c) {
       applyCamera(c);
       placeCamera(0, true);
+    },
+    setSpeed(v) {
+      params.cruise = o.bird.speed * v.cruise;
+      params.maxFactor = v.max;
     },
     dispose() {
       cancelAnimationFrame(raf);

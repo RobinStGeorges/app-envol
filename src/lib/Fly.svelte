@@ -13,7 +13,8 @@
   import type { FlightMode } from '../game/flight';
   import { isPhone } from './device';
   import { cameraFor, startEngine, type Engine } from '../game/engine';
-  import type { CameraSettings } from './settings';
+  import type { AudioSettings, CameraSettings, SpeedSettings } from './settings';
+  import { startAmbiance, type Ambiance } from '../game/ambiance';
 
   let {
     bird,
@@ -24,6 +25,8 @@
     onstandard,
     onbindings,
     oncamera,
+    onaudio,
+    onspeed,
   }: {
     bird: BirdSpec;
     decor: DecorSpec;
@@ -34,6 +37,8 @@
     onstandard?: () => void;
     onbindings?: (b: Bindings) => void;
     oncamera?: (c: CameraSettings) => void;
+    onaudio?: (a: AudioSettings) => void;
+    onspeed?: (v: SpeedSettings) => void;
   } = $props();
   // svelte-ignore state_referenced_locally
   const baseFov = cameraFor(bird.wingspan).fov;
@@ -112,6 +117,7 @@
 
   function setPaused(p: boolean) {
     paused = p;
+    ambiance?.setPaused(p);
     if (!p) menu = 'pause';
     if (p) engine?.pause();
     else engine?.resume();
@@ -126,9 +132,23 @@
   $effect(() => {
     engine?.setCamera(settings.camera);
   });
+  $effect(() => {
+    engine?.setSpeed(settings.speed);
+  });
+
+  // Ambiance sonore de la carte (synthétisée, aucun fichier) : démarre avec la partie (geste « choisir l'animal »).
+  let ambiance: Ambiance | null = null;
+  $effect(() => {
+    ambiance?.setVolumes(settings.audio.music, settings.audio.nature);
+  });
 
   onMount(() => {
     let alive = true;
+    try {
+      ambiance = startAmbiance(decor.id, settings.audio);
+    } catch (e) {
+      console.warn('Ambiance sonore indisponible', e);
+    }
     startEngine({
       canvas,
       bird,
@@ -137,6 +157,7 @@
       realistic,
       detail: isPhone() ? 'mobile' : 'pc',
       camera: settings.camera,
+      speed: settings.speed,
       onFrame: (st, above) => {
         altitude = above;
         if (st.mode !== mode) mode = st.mode;
@@ -182,6 +203,7 @@
     };
     const onVis = () => {
       if (document.hidden) setPaused(true);
+      ambiance?.setHidden(document.hidden);
     };
     const checkOrient = () => (portrait = coarse && innerHeight > innerWidth);
     checkOrient();
@@ -196,6 +218,8 @@
       window.removeEventListener('resize', checkOrient);
       document.removeEventListener('visibilitychange', onVis);
       hub.dispose();
+      ambiance?.dispose();
+      ambiance = null;
       engine?.dispose();
       engine = null;
     };
@@ -266,6 +290,12 @@
           camera={settings.camera}
           {baseFov}
           oncamera={(c) => oncamera?.(c)}
+          audio={settings.audio}
+          onaudio={(a) => onaudio?.(a)}
+          speed={settings.speed}
+          onspeed={(v) => onspeed?.(v)}
+          baseSpeed={bird.speed}
+          walker={!!bird.walker}
           keys={!coarse || padConnected}
         />
       </div>
@@ -278,7 +308,7 @@
             <button class="fc-btn fc-btn-block" onclick={calibrate}>Recalibrer l'inclinaison</button>
             <p class="fc-muted small">Tiens le téléphone comme pour voler tout droit, puis appuie.</p>
           {/if}
-          <button class="fc-btn fc-btn-block" onclick={() => (menu = 'touches')}>⚙️ Paramètres (caméra{!coarse || padConnected ? ', touches' : ''})</button>
+          <button class="fc-btn fc-btn-block" onclick={() => (menu = 'touches')}>⚙️ Paramètres (vitesse, caméra, son{!coarse || padConnected ? ', touches' : ''})</button>
           <button class="fc-btn fc-btn-block" onclick={leave}>Changer d'oiseau ou de carte</button>
           {#if padConnected}
             <p class="fc-muted small">Manette : A reprendre · X paramètres · Y quitter</p>

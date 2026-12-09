@@ -1,0 +1,695 @@
+// Ambiance sonore des cartes, entièrement synthétisée avec la Web Audio API (aucun fichier son à télécharger) :
+//   - nature : vent, vagues, ruissellement, chants d'oiseaux, cris de buse et de mouettes, grillons, hulotte,
+//     pic, coucou, voiture qui passe au loin, sonnailles ;
+//   - musique : nappe très douce (accords lents) et quelques notes de carillon, dans une gamme pentatonique.
+// Les événements (cris, chants, voitures) arrivent au hasard, avec des pauses : rien ne tourne en boucle visible.
+//
+// La « recette » de chaque carte est une donnée pure (testée) ; le moteur audio la joue.
+
+export type Layer =
+  | 'vent'
+  | 'brise'
+  | 'vagues'
+  | 'feuillage'
+  | 'oiseaux'
+  | 'buse'
+  | 'mouettes'
+  | 'voiture'
+  | 'grillons'
+  | 'hulotte'
+  | 'pic'
+  | 'coucou'
+  | 'sonnailles';
+
+export interface Recipe {
+  /** Sons de nature, avec leur intensité relative (0..1). */
+  layers: Partial<Record<Layer, number>>;
+  /** Niveau global des sons de nature (pour que toutes les cartes sonnent aussi fort). */
+  level: number;
+  /** Musique : note de base (Hz) et couleur (gamme majeure ou mineure pentatonique). */
+  music: { root: number; mode: 'majeur' | 'mineur' };
+}
+
+/** Ambiance de chaque carte (fonction pure). */
+export function recipeFor(decorId: string): Recipe {
+  switch (decorId) {
+    case 'montagne':
+      return { level: 1.2, layers: { vent: 1, buse: 0.9, sonnailles: 0.35 }, music: { root: 196, mode: 'majeur' } }; // sol
+    case 'mer':
+      return { level: 1, layers: { vagues: 1, mouettes: 0.9, brise: 0.5 }, music: { root: 220, mode: 'majeur' } }; // la
+    case 'maison':
+      return { level: 3.6, layers: { oiseaux: 1, brise: 0.35, voiture: 0.7, coucou: 0.3 }, music: { root: 261.6, mode: 'majeur' } }; // do
+    case 'foret':
+      return { level: 3.6, layers: { feuillage: 0.8, oiseaux: 1, pic: 0.6, coucou: 0.4 }, music: { root: 174.6, mode: 'majeur' } }; // fa
+    case 'nuit':
+      return { level: 3.6, layers: { grillons: 1, hulotte: 0.8, brise: 0.3 }, music: { root: 164.8, mode: 'mineur' } }; // mi
+    case 'jardin':
+    default:
+      return { level: 3.6, layers: { oiseaux: 1, brise: 0.5, coucou: 0.35 }, music: { root: 293.7, mode: 'majeur' } }; // ré
+  }
+}
+
+const SCALES = { majeur: [0, 2, 4, 7, 9], mineur: [0, 3, 5, 7, 10] };
+
+/** Fréquence du degré `deg` de la gamme pentatonique (peut dépasser l'octave). */
+export function scaleFreq(root: number, mode: 'majeur' | 'mineur', deg: number): number {
+  const s = SCALES[mode];
+  const oct = Math.floor(deg / s.length);
+  const k = ((deg % s.length) + s.length) % s.length;
+  return root * 2 ** ((s[k] + 12 * oct) / 12);
+}
+
+export interface Ambiance {
+  /** Volumes 0..1 de la musique et des sons de nature. */
+  setVolumes(music: number, nature: number): void;
+  /** Pause du jeu : on baisse le son (sans couper net). */
+  setPaused(p: boolean): void;
+  /** Onglet caché : on suspend tout. */
+  setHidden(h: boolean): void;
+  dispose(): void;
+}
+
+type Ctx = AudioContext;
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
+
+/** Démarre l'ambiance d'une carte. Renvoie null si le navigateur n'a pas la Web Audio API. */
+export function startAmbiance(decorId: string, volumes: { music: number; nature: number }): Ambiance | null {
+  const AC: typeof AudioContext | undefined =
+    typeof window === 'undefined' ? undefined : window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AC) return null;
+  const ctx: Ctx = new AC();
+  const recipe = recipeFor(decorId);
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  let alive = true;
+  const later = (s: number, fn: () => void) => {
+    const id = setTimeout(() => {
+      timers.delete(id);
+      if (alive) fn();
+    }, s * 1000);
+    timers.add(id);
+  };
+
+  // --- Bus : nature et musique → maître → compresseur doux → sortie. Réverbération partagée (espace).
+  const master = ctx.createGain();
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -18;
+  comp.ratio.value = 3;
+  master.connect(comp).connect(ctx.destination);
+  master.gain.value = 0;
+  master.gain.setTargetAtTime(1, ctx.currentTime, 1.2); // fondu d'entrée
+  const natureBus = ctx.createGain();
+  const musicBus = ctx.createGain();
+  natureBus.connect(master);
+  musicBus.connect(master);
+  const reverb = ctx.createConvolver();
+  reverb.buffer = impulse(ctx, 3.2, 2.4);
+  const reverbOut = ctx.createGain();
+  reverbOut.gain.value = 0.5;
+  reverb.connect(reverbOut).connect(master);
+
+  const applyVolumes = (m: number, n: number) => {
+    musicBus.gain.setTargetAtTime(0.42 * m * m, ctx.currentTime, 0.3);
+    natureBus.gain.setTargetAtTime(n * n * recipe.level, ctx.currentTime, 0.3);
+  };
+  applyVolumes(volumes.music, volumes.nature);
+
+  const noise = noiseBuffer(ctx, 4);
+  /** Source de bruit en boucle (démarrage décalé au hasard pour éviter les répétitions synchrones). */
+  const noiseSource = () => {
+    const s = ctx.createBufferSource();
+    s.buffer = noise;
+    s.loop = true;
+    s.start(ctx.currentTime, Math.random() * 3);
+    return s;
+  };
+  /** Sortie d'un son ponctuel : panoramique, niveau, part envoyée dans la réverbération. */
+  const out = (gain: number, pan: number, wet = 0.35, bus: AudioNode = natureBus) => {
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    const p = ctx.createStereoPanner();
+    p.pan.value = Math.max(-1, Math.min(1, pan));
+    const send = ctx.createGain();
+    send.gain.value = wet;
+    g.connect(p);
+    p.connect(bus);
+    p.connect(send).connect(reverb);
+    return g;
+  };
+
+  const L = recipe.layers;
+
+  // --- Vent (montagne) : bruit filtré dont la hauteur et la force varient par rafales.
+  const wind = (level: number, base: number, strong: boolean) => {
+    const src = noiseSource();
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = base;
+    bp.Q.value = strong ? 0.9 : 0.6;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = strong ? 1600 : 1100;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    const p = ctx.createStereoPanner();
+    src.connect(bp).connect(lp).connect(g).connect(p).connect(natureBus);
+    const gust = () => {
+      const t = ctx.currentTime;
+      const d = rand(2.5, 7);
+      g.gain.setTargetAtTime(level * rand(strong ? 0.25 : 0.15, strong ? 0.75 : 0.4), t, d / 3);
+      bp.frequency.setTargetAtTime(base * rand(0.6, strong ? 2.2 : 1.5), t, d / 2.5);
+      p.pan.setTargetAtTime(rand(-0.6, 0.6), t, d / 2);
+      later(d, gust);
+    };
+    gust();
+  };
+  if (L.vent) {
+    wind(L.vent, 420, true);
+    wind(L.vent * 0.6, 900, true); // sifflement plus aigu, décalé
+  }
+  if (L.brise) wind(L.brise, 650, false);
+
+  // --- Vagues : grondement grave qui monte et retombe, écume plus aiguë sur la retombée.
+  if (L.vagues) {
+    const lvl = L.vagues;
+    const rumble = noiseSource();
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 420;
+    const g = ctx.createGain();
+    g.gain.value = 0.05;
+    rumble.connect(lp).connect(g).connect(natureBus);
+    const foam = noiseSource();
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 2400;
+    const gf = ctx.createGain();
+    gf.gain.value = 0;
+    const pf = ctx.createStereoPanner();
+    foam.connect(hp).connect(gf).connect(pf).connect(natureBus);
+    const wave = () => {
+      const t = ctx.currentTime;
+      const up = rand(2.2, 3.5);
+      const down = rand(3.5, 5.5);
+      const peak = lvl * rand(0.35, 0.6);
+      g.gain.cancelScheduledValues(t);
+      g.gain.setValueAtTime(g.gain.value, t);
+      g.gain.linearRampToValueAtTime(peak, t + up);
+      g.gain.linearRampToValueAtTime(lvl * 0.06, t + up + down);
+      lp.frequency.setValueAtTime(300, t);
+      lp.frequency.linearRampToValueAtTime(900, t + up);
+      lp.frequency.linearRampToValueAtTime(320, t + up + down);
+      gf.gain.cancelScheduledValues(t);
+      gf.gain.setValueAtTime(0, t + up * 0.8);
+      gf.gain.linearRampToValueAtTime(lvl * rand(0.06, 0.12), t + up + 0.4);
+      gf.gain.exponentialRampToValueAtTime(0.0005, t + up + down);
+      pf.pan.setValueAtTime(rand(-0.5, 0.5), t);
+      later(up + down * rand(0.7, 1), wave);
+    };
+    wave();
+  }
+
+  // --- Feuillage (forêt) : bruissement aigu et doux, par vagues.
+  if (L.feuillage) {
+    const src = noiseSource();
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 3000;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    src.connect(hp).connect(g).connect(natureBus);
+    const rustle = () => {
+      g.gain.setTargetAtTime(L.feuillage! * rand(0.02, 0.09), ctx.currentTime, 1.5);
+      later(rand(2, 5), rustle);
+    };
+    rustle();
+  }
+
+  // --- Chants d'oiseaux : phrases de notes sifflées, plusieurs « espèces », des silences entre deux.
+  const chirp = (t: number, f0: number, f1: number, dur: number, gain: number, dest: AudioNode, vib = 0) => {
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    if (vib) {
+      const lfo = ctx.createOscillator();
+      const lg = ctx.createGain();
+      lfo.frequency.value = vib;
+      lg.gain.value = f0 * 0.06;
+      lfo.connect(lg).connect(o.frequency);
+      lfo.start(t);
+      lfo.stop(t + dur + 0.05);
+    }
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + Math.min(0.02, dur / 4));
+    g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    o.connect(g).connect(dest);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  };
+  if (L.oiseaux) {
+    const species = [
+      // Mésange : « ti-tu ti-tu ti-tu »
+      (t: number, d: AudioNode) => {
+        const n = Math.floor(rand(3, 6));
+        for (let i = 0; i < n; i++) {
+          chirp(t + i * 0.28, 5200, 5000, 0.09, 0.5, d);
+          chirp(t + i * 0.28 + 0.12, 3900, 3700, 0.11, 0.5, d);
+        }
+        return n * 0.28;
+      },
+      // Rouge-gorge : notes fluides qui montent et descendent
+      (t: number, d: AudioNode) => {
+        let tt = t;
+        const n = Math.floor(rand(6, 12));
+        for (let i = 0; i < n; i++) {
+          const f = rand(2800, 6500);
+          const du = rand(0.05, 0.16);
+          chirp(tt, f, f * rand(0.75, 1.3), du, rand(0.25, 0.5), d, Math.random() < 0.3 ? 40 : 0);
+          tt += du + rand(0.02, 0.09);
+        }
+        return tt - t;
+      },
+      // Pinson : trille qui accélère et finit par une fioriture
+      (t: number, d: AudioNode) => {
+        let tt = t;
+        for (let i = 0; i < 9; i++) {
+          chirp(tt, 4200 - i * 120, 3600 - i * 120, 0.06, 0.4, d);
+          tt += 0.11 - i * 0.006;
+        }
+        chirp(tt + 0.03, 3000, 5200, 0.22, 0.45, d);
+        return tt - t + 0.3;
+      },
+      // Merle : sifflements graves et mélodieux
+      (t: number, d: AudioNode) => {
+        let tt = t;
+        const n = Math.floor(rand(4, 7));
+        for (let i = 0; i < n; i++) {
+          const f = rand(1600, 2800);
+          const du = rand(0.15, 0.35);
+          chirp(tt, f, f * rand(0.85, 1.15), du, 0.4, d, 6);
+          tt += du + rand(0.05, 0.12);
+        }
+        return tt - t;
+      },
+    ];
+    const sing = () => {
+      const t = ctx.currentTime + 0.05;
+      const dest = out(L.oiseaux! * rand(0.05, 0.11), rand(-0.9, 0.9), 0.45);
+      const len = pick(species)(t, dest);
+      later(len + rand(0.8, 6), sing);
+    };
+    later(rand(0.5, 2), sing);
+    later(rand(3, 6), sing); // deux oiseaux qui se répondent
+  }
+
+  // --- Buse : « piiii-ouh » miaulé et descendant, lointain, repris parfois deux fois.
+  if (L.buse) {
+    const cry = () => {
+      const t = ctx.currentTime + 0.05;
+      const n = Math.random() < 0.4 ? 2 : 1;
+      const dest = out(L.buse! * rand(0.06, 0.11), rand(-0.8, 0.8), 0.7);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 3800; // la distance adoucit
+      lp.connect(dest);
+      for (let k = 0; k < n; k++) {
+        const t0 = t + k * rand(1.6, 2.2);
+        const dur = rand(1.2, 1.7);
+        for (const [mult, amp, type] of [[1, 1, 'sine'], [2, 0.25, 'triangle'], [3, 0.08, 'sine']] as const) {
+          const o = ctx.createOscillator();
+          o.type = type;
+          const f = rand(2300, 2700) * mult;
+          o.frequency.setValueAtTime(f * 0.85, t0);
+          o.frequency.linearRampToValueAtTime(f, t0 + 0.12);
+          o.frequency.exponentialRampToValueAtTime(f * 0.62, t0 + dur);
+          const vib = ctx.createOscillator();
+          const vg = ctx.createGain();
+          vib.frequency.value = 7;
+          vg.gain.value = 18 * mult;
+          vib.connect(vg).connect(o.frequency);
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0, t0);
+          g.gain.linearRampToValueAtTime(amp, t0 + 0.08);
+          g.gain.setValueAtTime(amp, t0 + dur * 0.5);
+          g.gain.exponentialRampToValueAtTime(0.0005, t0 + dur);
+          o.connect(g).connect(lp);
+          o.start(t0);
+          vib.start(t0);
+          o.stop(t0 + dur + 0.05);
+          vib.stop(t0 + dur + 0.05);
+        }
+      }
+      later(rand(9, 24), cry);
+    };
+    later(rand(2, 5), cry);
+  }
+
+  // --- Mouettes : « kiaou » nasillards, en série « ha-ha-ha ».
+  if (L.mouettes) {
+    const call = () => {
+      const t = ctx.currentTime + 0.05;
+      const n = Math.floor(rand(1, 5));
+      const dest = out(L.mouettes! * rand(0.08, 0.15), rand(-0.9, 0.9), 0.55);
+      const formant = ctx.createBiquadFilter();
+      formant.type = 'bandpass';
+      formant.frequency.value = rand(1600, 2200);
+      formant.Q.value = 2.5;
+      formant.connect(dest);
+      let tt = t;
+      for (let i = 0; i < n; i++) {
+        const long = i === 0 && Math.random() < 0.6;
+        const dur = long ? rand(0.45, 0.7) : rand(0.16, 0.24);
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        const f = rand(900, 1150);
+        o.frequency.setValueAtTime(f * 0.8, tt);
+        o.frequency.linearRampToValueAtTime(f * 1.25, tt + dur * 0.3);
+        o.frequency.exponentialRampToValueAtTime(f * 0.7, tt + dur);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0, tt);
+        g.gain.linearRampToValueAtTime(0.5, tt + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0005, tt + dur);
+        o.connect(g).connect(formant);
+        o.start(tt);
+        o.stop(tt + dur + 0.05);
+        tt += dur + rand(0.06, 0.14);
+      }
+      later(tt - t + rand(4, 14), call);
+    };
+    later(rand(1, 4), call);
+  }
+
+  // --- Voiture qui passe au loin (maison) : ronronnement et souffle, de gauche à droite, effet Doppler.
+  if (L.voiture) {
+    const car = () => {
+      const t = ctx.currentTime + 0.05;
+      const dur = rand(6, 9);
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      const p = ctx.createStereoPanner();
+      p.pan.setValueAtTime(-0.9 * dir, t);
+      p.pan.linearRampToValueAtTime(0.9 * dir, t + dur);
+      const g = ctx.createGain();
+      g.gain.value = 0.0001; // sinon le bruit des pneus part à plein volume avant l'enveloppe
+      const peak = L.voiture! * rand(0.05, 0.09);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + dur * 0.5);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(400, t);
+      lp.frequency.linearRampToValueAtTime(900, t + dur * 0.5);
+      lp.frequency.linearRampToValueAtTime(350, t + dur);
+      lp.connect(g).connect(p).connect(natureBus);
+      const hum = ctx.createOscillator();
+      hum.type = 'sawtooth';
+      const f = rand(55, 75);
+      hum.frequency.setValueAtTime(f * 1.06, t);
+      hum.frequency.setValueAtTime(f * 1.06, t + dur * 0.45);
+      hum.frequency.linearRampToValueAtTime(f * 0.94, t + dur * 0.55); // Doppler
+      const hg = ctx.createGain();
+      hg.gain.value = 0.25;
+      hum.connect(hg).connect(lp);
+      const tyres = noiseSource();
+      const tg = ctx.createGain();
+      tg.gain.value = 0.9;
+      tyres.connect(tg).connect(lp);
+      hum.start(t);
+      hum.stop(t + dur);
+      tyres.stop(t + dur);
+      later(dur + rand(18, 50), car);
+    };
+    later(rand(8, 20), car);
+  }
+
+  // --- Grillons (nuit) : salves de stridulations aiguës, plusieurs individus.
+  if (L.grillons) {
+    for (let k = 0; k < 3; k++) {
+      const pan = rand(-0.8, 0.8);
+      const f = rand(4200, 4900);
+      const chirps = () => {
+        const t = ctx.currentTime + 0.05;
+        const dest = out(L.grillons! * rand(0.015, 0.03), pan, 0.25);
+        const n = Math.floor(rand(2, 5));
+        for (let i = 0; i < n; i++) {
+          const t0 = t + i * 0.12;
+          const o = ctx.createOscillator();
+          o.frequency.value = f;
+          const am = ctx.createGain();
+          am.gain.value = 0;
+          const lfo = ctx.createOscillator();
+          lfo.type = 'square';
+          lfo.frequency.value = 45;
+          const lg = ctx.createGain();
+          lg.gain.value = 0.5;
+          lfo.connect(lg).connect(am.gain);
+          const env = ctx.createGain();
+          env.gain.setValueAtTime(0, t0);
+          env.gain.linearRampToValueAtTime(1, t0 + 0.01);
+          env.gain.setValueAtTime(1, t0 + 0.06);
+          env.gain.linearRampToValueAtTime(0, t0 + 0.08);
+          o.connect(am).connect(env).connect(dest);
+          o.start(t0);
+          lfo.start(t0);
+          o.stop(t0 + 0.1);
+          lfo.stop(t0 + 0.1);
+        }
+        later(rand(0.5, 1.4), chirps);
+      };
+      later(rand(0, 1), chirps);
+    }
+  }
+
+  // --- Hulotte : « hou… hou-hou-hou-houuu » grave et doux.
+  if (L.hulotte) {
+    const hoot = () => {
+      const t = ctx.currentTime + 0.05;
+      const dest = out(L.hulotte! * rand(0.08, 0.14), rand(-0.7, 0.7), 0.8);
+      const notes: [number, number, number][] = [[0, 0.5, 410], [1.6, 0.12, 400], [1.85, 0.12, 400], [2.1, 0.9, 395]];
+      for (const [dt0, dur, f] of notes) {
+        const t0 = t + dt0;
+        const o = ctx.createOscillator();
+        o.frequency.setValueAtTime(f * 0.92, t0);
+        o.frequency.linearRampToValueAtTime(f, t0 + 0.06);
+        o.frequency.linearRampToValueAtTime(f * 0.96, t0 + dur);
+        const vib = ctx.createOscillator();
+        const vg = ctx.createGain();
+        vib.frequency.value = 9;
+        vg.gain.value = dur > 0.6 ? 8 : 0;
+        vib.connect(vg).connect(o.frequency);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0, t0);
+        g.gain.linearRampToValueAtTime(0.6, t0 + 0.05);
+        g.gain.setValueAtTime(0.6, t0 + dur * 0.7);
+        g.gain.linearRampToValueAtTime(0, t0 + dur);
+        o.connect(g).connect(dest);
+        o.start(t0);
+        vib.start(t0);
+        o.stop(t0 + dur + 0.05);
+        vib.stop(t0 + dur + 0.05);
+      }
+      later(rand(14, 30), hoot);
+    };
+    later(rand(3, 8), hoot);
+  }
+
+  // --- Pic (forêt) : tambourinage rapide et sec, au loin.
+  if (L.pic) {
+    const drum = () => {
+      const t = ctx.currentTime + 0.05;
+      const dest = out(L.pic! * rand(0.08, 0.14), rand(-0.9, 0.9), 0.6);
+      const n = Math.floor(rand(12, 22));
+      for (let i = 0; i < n; i++) {
+        const t0 = t + i * (0.055 + i * 0.0006);
+        const s = ctx.createBufferSource();
+        s.buffer = noise;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 1200;
+        bp.Q.value = 4;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.9 * (1 - i / n / 2), t0);
+        g.gain.exponentialRampToValueAtTime(0.0005, t0 + 0.04);
+        s.connect(bp).connect(g).connect(dest);
+        s.start(t0, Math.random() * 3, 0.05);
+      }
+      later(rand(15, 35), drum);
+    };
+    later(rand(6, 12), drum);
+  }
+
+  // --- Coucou : deux notes descendantes, de loin en loin.
+  if (L.coucou) {
+    const cuckoo = () => {
+      const t = ctx.currentTime + 0.05;
+      const dest = out(L.coucou! * rand(0.06, 0.1), rand(-0.9, 0.9), 0.8);
+      const reps = Math.floor(rand(2, 5));
+      for (let r = 0; r < reps; r++) {
+        const t0 = t + r * 0.95;
+        for (const [d0, f] of [[0, 690], [0.32, 560]] as const) {
+          const o = ctx.createOscillator();
+          o.frequency.value = f;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0, t0 + d0);
+          g.gain.linearRampToValueAtTime(0.6, t0 + d0 + 0.04);
+          g.gain.linearRampToValueAtTime(0, t0 + d0 + 0.26);
+          o.connect(g).connect(dest);
+          o.start(t0 + d0);
+          o.stop(t0 + d0 + 0.3);
+        }
+      }
+      later(rand(25, 60), cuckoo);
+    };
+    later(rand(10, 25), cuckoo);
+  }
+
+  // --- Sonnailles (montagne) : clochettes de troupeau, très lointaines, irrégulières.
+  if (L.sonnailles) {
+    const bells = () => {
+      const t = ctx.currentTime + 0.05;
+      const dest = out(L.sonnailles! * rand(0.02, 0.04), rand(-0.9, 0.9), 0.9);
+      const n = Math.floor(rand(3, 9));
+      for (let i = 0; i < n; i++) bell(ctx, t + i * rand(0.25, 0.7), rand(650, 900), 1.2, dest, 0.5);
+      later(rand(10, 30), bells);
+    };
+    later(rand(5, 15), bells);
+  }
+
+  // --- Musique : nappe d'accords lents (3 voix douces) + notes de carillon espacées.
+  const { root, mode } = recipe.music;
+  const chords = [
+    [0, 2, 4],
+    [3, 5, 7],
+    [1, 3, 5],
+    [4, 5, 7],
+  ];
+  let ci = 0;
+  const pad = () => {
+    const t = ctx.currentTime + 0.05;
+    const dur = rand(9, 13);
+    for (const deg of chords[ci % chords.length]) {
+      const f = scaleFreq(root, mode, deg) / 2;
+      for (const det of [-4, 4]) {
+        const o = ctx.createOscillator();
+        o.type = 'triangle';
+        o.frequency.value = f;
+        o.detune.value = det;
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 900;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(0.05, t + dur * 0.4);
+        g.gain.linearRampToValueAtTime(0, t + dur);
+        const send = ctx.createGain();
+        send.gain.value = 0.6;
+        o.connect(lp).connect(g);
+        g.connect(musicBus);
+        g.connect(send).connect(reverb);
+        o.start(t);
+        o.stop(t + dur + 0.1);
+      }
+    }
+    ci += Math.random() < 0.8 ? 1 : 2;
+    later(dur * 0.62, pad); // les accords se chevauchent : pas de trou
+  };
+  const chime = () => {
+    const t = ctx.currentTime + 0.05;
+    const n = Math.random() < 0.5 ? 1 : Math.floor(rand(2, 4));
+    for (let i = 0; i < n; i++) {
+      const g = ctx.createGain();
+      g.gain.value = rand(0.05, 0.09);
+      const send = ctx.createGain();
+      send.gain.value = 0.9;
+      g.connect(musicBus);
+      g.connect(send).connect(reverb);
+      bell(ctx, t + i * rand(0.4, 0.9), scaleFreq(root, mode, Math.floor(rand(5, 12))), 3.5, g, 1);
+    }
+    later(rand(4, 11), chime);
+  };
+  later(1, pad);
+  later(rand(5, 9), chime);
+
+  let paused = false;
+  let hidden = false;
+  const refresh = () => {
+    if (hidden) void ctx.suspend();
+    else {
+      void ctx.resume();
+      master.gain.setTargetAtTime(paused ? 0.35 : 1, ctx.currentTime, 0.4);
+    }
+  };
+  // Certains navigateurs démarrent l'audio suspendu tant qu'on n'a pas touché l'écran.
+  const unlock = () => {
+    if (!hidden) void ctx.resume();
+  };
+  window.addEventListener('pointerdown', unlock);
+  window.addEventListener('keydown', unlock);
+  void ctx.resume();
+
+  return {
+    setVolumes: applyVolumes,
+    setPaused(p) {
+      paused = p;
+      refresh();
+    },
+    setHidden(h) {
+      hidden = h;
+      refresh();
+    },
+    dispose() {
+      alive = false;
+      for (const id of timers) clearTimeout(id);
+      timers.clear();
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      master.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
+      setTimeout(() => void ctx.close(), 500);
+    },
+  };
+}
+
+/** Cloche / carillon : quelques partiels inharmoniques qui s'éteignent. */
+function bell(ctx: Ctx, t: number, f: number, decay: number, dest: AudioNode, level: number) {
+  for (const [ratio, amp] of [[1, 1], [2.76, 0.35], [5.4, 0.15], [8.93, 0.06]] as const) {
+    const o = ctx.createOscillator();
+    o.frequency.value = f * ratio;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(amp * level, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + decay / ratio ** 0.5);
+    o.connect(g).connect(dest);
+    o.start(t);
+    o.stop(t + decay + 0.1);
+  }
+}
+
+/** Bruit « rose » approché (moins agressif que le bruit blanc), en mémoire. */
+function noiseBuffer(ctx: Ctx, seconds: number): AudioBuffer {
+  const n = Math.floor(ctx.sampleRate * seconds);
+  const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  let b0 = 0;
+  let b1 = 0;
+  let b2 = 0;
+  for (let i = 0; i < n; i++) {
+    const w = Math.random() * 2 - 1;
+    b0 = 0.99765 * b0 + w * 0.099046;
+    b1 = 0.963 * b1 + w * 0.2965164;
+    b2 = 0.57 * b2 + w * 1.0526913;
+    d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.16;
+  }
+  return buf;
+}
+
+/** Réponse impulsionnelle synthétique (réverbération d'un grand espace extérieur). */
+function impulse(ctx: Ctx, seconds: number, decay: number): AudioBuffer {
+  const n = Math.floor(ctx.sampleRate * seconds);
+  const buf = ctx.createBuffer(2, n, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** decay;
+  }
+  return buf;
+}

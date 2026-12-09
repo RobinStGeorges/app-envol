@@ -1,6 +1,7 @@
 // Carte « La maison » : la maquette 3D de la maison (exportée en .glb depuis l'artifact
 // « Maison de Robin – maquette 3D ») posée dans son quartier, avec ses boîtes de collision.
 // Pour mettre à jour la carte après une modification de la maquette : voir README (scripts/export-maison).
+import { assetUrl } from '../lib/assets';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
@@ -22,8 +23,8 @@ export async function buildMaison(scene: THREE.Scene, d: DecorSpec, base: string
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
   const [gltf, raw] = await Promise.all([
-    loader.loadAsync(`${base}cartes/maison.glb`),
-    fetch(`${base}cartes/maison-collisions.json`).then((r) => {
+    loader.loadAsync(assetUrl('cartes/maison.glb')),
+    fetch(assetUrl('cartes/maison-collisions.json')).then((r) => {
       if (!r.ok) throw new Error(`collisions ${r.status}`);
       return r.json() as Promise<RawBox[]>;
     }),

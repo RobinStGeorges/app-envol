@@ -5,7 +5,7 @@
   import { ACTION_LABELS, ACTIONS, DEFAULT_BINDINGS, SLOTS, XBOX, assign, type Action, type Bindings } from './controls';
   import { keyLabel, loadKeyboardLayout, padLabel } from './keyLabels';
   import { watchPadButtons } from './padMenu';
-  import { CAMERA_LIMITS, DEFAULTS, type CameraSettings } from './settings';
+  import { CAMERA_LIMITS, DEFAULTS, SPEED_LIMITS, type AudioSettings, type CameraSettings, type SpeedSettings } from './settings';
 
   let {
     bindings,
@@ -15,6 +15,12 @@
     camera,
     baseFov,
     oncamera,
+    audio,
+    onaudio,
+    speed,
+    onspeed,
+    baseSpeed,
+    walker = false,
     keys = true,
   }: {
     bindings: Bindings;
@@ -25,10 +31,18 @@
     /** Champ de vision par défaut de l'oiseau (pour afficher la valeur réelle). */
     baseFov: number;
     oncamera: (c: CameraSettings) => void;
+    audio: AudioSettings;
+    onaudio: (a: AudioSettings) => void;
+    speed: SpeedSettings;
+    onspeed: (v: SpeedSettings) => void;
+    /** Vitesse naturelle de l'animal (m/s), pour afficher des km/h. */
+    baseSpeed: number;
+    walker?: boolean;
     /** Afficher l'association des touches (pas sur téléphone sans manette). */
     keys?: boolean;
   } = $props();
 
+  const kmh = (ms: number) => Math.round(ms * 3.6);
   const fovNow = $derived(Math.round(Math.min(110, Math.max(30, baseFov + camera.fov))));
   function stepCamera(k: keyof CameraSettings, d: number) {
     const [lo, hi] = CAMERA_LIMITS[k];
@@ -125,6 +139,38 @@
       {#if padConnected}<span class="fc-muted small">Manette : LB / RB champ de vision · ← / → distance · ↑ / ↓ hauteur</span>{/if}
       <button class="link" onclick={() => oncamera({ ...DEFAULTS.camera })}>Valeurs par défaut</button>
     </div>
+  </section>
+
+  <section class="camera stack" aria-label="Vitesse">
+    <h3>Vitesse</h3>
+    <label class="range">
+      <span>{walker ? 'Vitesse de marche' : 'Vitesse de croisière'} <strong>{kmh(baseSpeed * speed.cruise)} km/h</strong></span>
+      <input type="range" min={SPEED_LIMITS.cruise[0]} max={SPEED_LIMITS.cruise[1]} step="0.05" value={speed.cruise}
+        oninput={(e) => onspeed({ ...speed, cruise: +e.currentTarget.value })} />
+    </label>
+    <label class="range">
+      <span>{walker ? 'Vitesse de course' : 'Vitesse maximale (piqué, battements)'} <strong>{kmh(baseSpeed * speed.cruise * (walker ? 4.2 * speed.max / 2.2 : speed.max))} km/h</strong></span>
+      <input type="range" min={SPEED_LIMITS.max[0]} max={SPEED_LIMITS.max[1]} step="0.05" value={speed.max}
+        oninput={(e) => onspeed({ ...speed, max: +e.currentTarget.value })} />
+    </label>
+    <div class="cam-foot">
+      <span class="fc-muted small">Pour tous les animaux, en proportion de leur vitesse naturelle.</span>
+      <button class="link" onclick={() => onspeed({ ...DEFAULTS.speed })}>Valeurs par défaut</button>
+    </div>
+  </section>
+
+  <section class="camera stack" aria-label="Son">
+    <h3>Son</h3>
+    <label class="range">
+      <span>Musique d'ambiance <strong>{Math.round(audio.music * 100)} %</strong></span>
+      <input type="range" min="0" max="1" step="0.05" value={audio.music}
+        oninput={(e) => onaudio({ ...audio, music: +e.currentTarget.value })} />
+    </label>
+    <label class="range">
+      <span>Sons de la nature <strong>{Math.round(audio.nature * 100)} %</strong></span>
+      <input type="range" min="0" max="1" step="0.05" value={audio.nature}
+        oninput={(e) => onaudio({ ...audio, nature: +e.currentTarget.value })} />
+    </label>
   </section>
 
   {#if keys}
