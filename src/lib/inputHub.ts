@@ -72,6 +72,7 @@ export function createInputHub(opts: InputHubOptions): InputHub {
   let touchFlap = false;
   let touchHover = false;
   let touchLand = false;
+  let mouseRight = false;
   let tilt: Tilt | null = null;
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -81,7 +82,18 @@ export function createInputHub(opts: InputHubOptions): InputHub {
     if (Object.values(b.keys).some((l) => l.includes(e.code))) e.preventDefault();
   };
   const onKeyUp = (e: KeyboardEvent) => keys.delete(e.code);
-  const onBlur = () => keys.clear();
+  const onBlur = () => {
+    keys.clear();
+    mouseRight = false;
+  };
+  // Clic droit (araignée : tirer / lâcher le fil) ; pas de menu contextuel pendant le jeu.
+  const onMouseDown = (e: MouseEvent) => {
+    if (e.button === 2) mouseRight = true;
+  };
+  const onMouseUp = (e: MouseEvent) => {
+    if (e.button === 2) mouseRight = false;
+  };
+  const onContext = (e: MouseEvent) => e.preventDefault();
   const onOrient = (e: DeviceOrientationEvent) => {
     if (e.beta != null && e.gamma != null) tilt = { beta: e.beta, gamma: e.gamma };
   };
@@ -90,6 +102,9 @@ export function createInputHub(opts: InputHubOptions): InputHub {
   window.addEventListener('keyup', onKeyUp);
   window.addEventListener('blur', onBlur);
   window.addEventListener('deviceorientation', onOrient);
+  window.addEventListener('mousedown', onMouseDown);
+  window.addEventListener('mouseup', onMouseUp);
+  window.addEventListener('contextmenu', onContext);
 
   return {
     read() {
@@ -98,7 +113,7 @@ export function createInputHub(opts: InputHubOptions): InputHub {
         readGamepad(pad, o.invertY, o.bindings ?? DEFAULT_BINDINGS),
         readKeyboard(keys, o.invertY, o.bindings ?? DEFAULT_BINDINGS),
         touch,
-        { turn: 0, climb: 0, flap: touchFlap, hover: touchHover, land: touchLand },
+        { turn: 0, climb: 0, flap: touchFlap, hover: touchHover, land: touchLand || mouseRight },
         o.tilt ? readTilt(tilt, o.tiltNeutral, screenAngle(), o.invertY) : NEUTRAL,
       );
     },
@@ -114,6 +129,9 @@ export function createInputHub(opts: InputHubOptions): InputHub {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
       window.removeEventListener('deviceorientation', onOrient);
+      window.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('contextmenu', onContext);
     },
   };
 }

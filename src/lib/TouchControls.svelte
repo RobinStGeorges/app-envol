@@ -7,6 +7,7 @@
     invertY = false,
     canHover = false,
     walker = false,
+    climber = false,
     perched = false,
     onstick,
     onflap,
@@ -17,6 +18,8 @@
     canHover?: boolean;
     /** Chat : bouton « sauter » à la place de « battre des ailes », « courir » (maintenir), pas de « se poser ». */
     walker?: boolean;
+    /** Araignée : bouton 🕸️ (tirer / lâcher le fil) en plus. */
+    climber?: boolean;
     perched?: boolean;
     onstick: (c: Controls) => void;
     onflap: (on: boolean) => void;
@@ -97,6 +100,22 @@
 </button>
 
 <div class="extra">
+  {#if climber}
+  <button
+    class="small-btn web"
+    aria-label="Tirer ou lâcher le fil"
+    onpointerdown={(e) => {
+      e.preventDefault();
+      onland?.(true);
+    }}
+    onpointerup={() => onland?.(false)}
+    onpointercancel={() => onland?.(false)}
+    onpointerleave={() => onland?.(false)}
+    oncontextmenu={(e) => e.preventDefault()}
+  >
+    🕸️
+  </button>
+  {/if}
   {#if !walker}
   <button
     class="small-btn"
@@ -153,6 +172,11 @@
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
+  }
+  .small-btn.web {
+    width: 76px;
+    height: 76px;
+    font-size: 2rem;
   }
   .small-btn.on {
     background: rgba(255, 255, 255, 0.5);

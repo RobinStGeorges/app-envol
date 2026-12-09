@@ -12,6 +12,7 @@ import { buildSky, SkyClock, type SkyState } from './ciel';
 import { buildWildBirds } from './oiseauxSauvages';
 import { buildFauna } from './faune';
 import { sfxStep } from './bruitages';
+import { buildSpider, type SpiderModel, type V3 } from './araignee';
 import type { Sfx } from './ambiance';
 
 export interface EngineOptions {
@@ -87,9 +88,13 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 
   // Chat : caméra cadrée sur un animal bas et compact (comme un oiseau de ~20 cm), collisions à sa vraie taille.
-  const base = o.bird.walker
-    ? { ...cameraFor(o.bird.wingspan * 0.4), radius: cameraFor(o.bird.wingspan).radius, up: 0.2 }
-    : cameraFor(o.bird.wingspan);
+  const climber = !!o.bird.climber;
+  const base = climber
+    ? // Araignée : caméra tout près (le monde est immense), corps à 9 mm de la surface.
+      { back: 0.12, up: 0.04, fov: 74, near: 0.006, radius: 0.009, spawnAbove: 0 }
+    : o.bird.walker
+      ? { ...cameraFor(o.bird.wingspan * 0.4), radius: cameraFor(o.bird.wingspan).radius, up: 0.2 }
+      : cameraFor(o.bird.wingspan);
   const cam = { ...base };
   const applyCamera = (c: { fov: number; distance: number; height?: number } = { fov: 0, distance: 1 }) => {
     // Distance le long du dos de l'oiseau, hauteur réglée par un angle (degrés) au-dessus de son dos.
@@ -103,7 +108,13 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const camera = new THREE.PerspectiveCamera(cam.fov, 1, cam.near, 2000);
   // Oiseau : modèle détaillé (Blender) s'il existe, sinon oiseau construit en code.
   let bird: BirdModel;
-  if (o.bird.walker) {
+  let spider: SpiderModel | null = null;
+  if (climber) {
+    const sm = buildSpider(o.bird.wingspan);
+    spider = sm;
+    bird = { root: sm.root, animate: () => {}, dispose: () => sm.dispose() };
+    scene.add(sm.web);
+  } else if (o.bird.walker) {
     // Animal terrestre (chat) : modèle Blender + fourrure en coques, pas d'oiseau de secours.
     const { loadGltfChat } = await import('./gltfChat');
     bird = await loadGltfChat(o.bird, assetUrl(`oiseaux/${o.bird.model}-${o.detail ?? 'pc'}.glb`), {
@@ -181,6 +192,60 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       )
     : null;
   let skyTick = 0;
+  // ---------- Araignée : surfaces où s'accrocher et fil de soie ----------
+  const aimV = new THREE.Vector3();
+  const basisX = new THREE.Vector3();
+  const basisY = new THREE.Vector3();
+  const basisZ = new THREE.Vector3();
+  const basisM = new THREE.Matrix4();
+  const basisQ = new THREE.Quaternion();
+  /** Surface la plus proche : boîtes de collision (murs, meubles, plafonds) ou relief (normale par différences). */
+  const spiderSurface = (q: V3, maxDist: number) => {
+    let best: { point: V3; normal: V3; dist: number } | null = null;
+    const hit = colliders?.nearest({ x: q[0], y: q[1], z: q[2] }, maxDist);
+    if (hit) best = { point: [hit.point.x, hit.point.y, hit.point.z], normal: [hit.normal.x, hit.normal.y, hit.normal.z], dist: hit.dist };
+    const e = 0.03;
+    const g = groundAt(q[0], q[2]);
+    let nx = -(groundAt(q[0] + e, q[2]) - groundAt(q[0] - e, q[2])) / (2 * e);
+    let nz = -(groundAt(q[0], q[2] + e) - groundAt(q[0], q[2] - e)) / (2 * e);
+    let ny = 1;
+    const l = Math.hypot(nx, ny, nz);
+    nx /= l;
+    ny /= l;
+    nz /= l;
+    const d = (q[1] - g) * ny; // distance au plan tangent du relief
+    if (d <= maxDist && (!best || d < best.dist)) best = { point: [q[0] - nx * d, q[1] - ny * d, q[2] - nz * d], normal: [nx, ny, nz], dist: d };
+    return best;
+  };
+  const ray = new THREE.Raycaster();
+  const rayFrom = new THREE.Vector3();
+  const rayDir = new THREE.Vector3();
+  /** Le fil s'accroche à ce qui est visible (maison, meubles, arbres, relief), pas au ciel ni aux nuages. */
+  const webcast = (from: V3, dir: V3, maxDist: number): V3 | null => {
+    rayFrom.set(...from);
+    rayDir.set(...dir);
+    ray.set(rayFrom, rayDir);
+    ray.far = maxDist;
+    ray.near = 0.005;
+    for (const h of ray.intersectObjects(scene.children, true)) {
+      const ob = h.object as THREE.Mesh;
+      if (!(ob as THREE.Mesh).isMesh || !ob.visible) continue;
+      let skip = false;
+      for (let a: THREE.Object3D | null = ob; a; a = a.parent) if (a.userData.noWeb || a === bird.root) skip = true;
+      if (skip) continue;
+      const mat = ob.material as THREE.Material;
+      if (mat && !Array.isArray(mat) && mat.transparent && mat.opacity < 0.95) continue; // nuages, eau, vitres
+      if (ob.geometry?.boundingSphere && ob.geometry.boundingSphere.radius * ob.scale.x > 400) continue; // ciel, crêtes lointaines
+      return [h.point.x, h.point.y, h.point.z];
+    }
+    // Rien de visible : on tente le relief (sol en pente, colline).
+    for (let t = 0.05; t <= maxDist; t += 0.05) {
+      const x = from[0] + dir[0] * t, y = from[1] + dir[1] * t, z = from[2] + dir[2] * t;
+      if (y <= groundAt(x, z) || colliders?.blocked({ x, y, z }, 0.003)) return [x, y, z];
+    }
+    return null;
+  };
+
   const params = {
     cruise: o.bird.speed * (o.speed?.cruise ?? 1),
     maxFactor: o.speed?.max ?? 2.2,
@@ -197,6 +262,12 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     flapRate: o.bird.flapRate ?? 1,
     walker: !!o.bird.walker,
     wet: world.wet,
+    spider: climber
+      ? {
+          surface: (q: V3, maxDist: number) => spiderSurface(q, maxDist),
+          webcast: (from: V3, dir: V3, maxDist: number) => webcast(from, dir, maxDist),
+        }
+      : undefined,
     lift: thermals.length ? (x: number, y: number, z: number) => liftAt(thermals, x, y, z, thermalScale) : undefined,
   };
   const sp = world.spawn;
@@ -208,7 +279,19 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     y: groundAt(sp.x, sp.z) + (sp.above || cam.spawnAbove),
     speed: params.cruise,
   };
-  if (o.bird.walker) {
+  if (climber) {
+    state = {
+      ...state,
+      y: groundAt(sp.x, sp.z) + cam.radius,
+      speed: 0,
+      mode: 'walk',
+      grounded: true,
+      sn: [0, 1, 0],
+      sf: [-Math.sin(sp.yaw), 0, -Math.cos(sp.yaw)],
+      anchor: null,
+      rope: 0,
+    };
+  } else if (o.bird.walker) {
     // Le chat part au sol, à l'arrêt (il tombe d'abord doucement si le point de départ est en hauteur).
     state = { ...state, y: groundAt(sp.x, sp.z) + cam.radius + 0.05, speed: 0, mode: 'walk', grounded: false };
   }
@@ -226,9 +309,20 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     // Caméra derrière l'oiseau, dans son repère : en vol elle suit l'assiette (looping compris, la tête en bas avec lui).
     const p = state.mode === 'fly' ? state.pitch : 0;
     const cp = Math.cos(p), sp = Math.sin(p), sy = Math.sin(state.yaw), cy = Math.cos(state.yaw);
-    const fx = -sy * cp, fy = sp, fz = -cy * cp; // avant de l'oiseau
-    const ux = sy * sp, uy = cp, uz = cy * sp; // dos de l'oiseau
+    let fx = -sy * cp, fy = sp, fz = -cy * cp; // avant de l'oiseau
+    let ux = sy * sp, uy = cp, uz = cy * sp; // dos de l'oiseau
+    if (climber && state.sn && state.sf) {
+      // Araignée : la caméra suit la surface (sur un mur, le « haut » de l'image est la normale du mur).
+      [fx, fy, fz] = state.sf;
+      [ux, uy, uz] = state.sn;
+    }
     target.set(state.x - fx * cam.back + ux * cam.up, state.y - fy * cam.back + uy * cam.up, state.z - fz * cam.back + uz * cam.up);
+    // Araignée : si un mur est derrière elle (elle vient de passer une arête), la caméra passe au-dessus d'elle,
+    // le long de sa normale, plutôt que de se coller contre elle.
+    if (climber && colliders && colliders.blocked(target, cam.near * 1.1)) {
+      const d = Math.hypot(cam.back, cam.up);
+      target.set(state.x - fx * d * 0.35 + ux * d * 0.95, state.y - fy * d * 0.35 + uy * d * 0.95, state.z - fz * d * 0.35 + uz * d * 0.95);
+    }
     // Pas de caméra à travers les murs : on la rapproche de l'oiseau jusqu'au premier obstacle.
     if (colliders) {
       const steps = 8;
@@ -237,7 +331,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
         probe.x = state.x + (target.x - state.x) * k;
         probe.y = state.y + (target.y - state.y) * k;
         probe.z = state.z + (target.z - state.z) * k;
-        if (colliders.blocked(probe, cam.near * 2 + 0.01)) {
+        if (colliders.blocked(probe, climber ? cam.near * 1.1 : cam.near * 2 + 0.01)) {
           const kk = Math.max(0, (i - 1) / steps);
           target.set(state.x + (target.x - state.x) * kk, state.y + (target.y - state.y) * kk, state.z + (target.z - state.z) * kk);
           snap = true;
@@ -258,7 +352,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     camera.up.copy(camUp);
     camera.position.copy(birdPos).add(camPos);
     camera.lookAt(birdPos.add(camLook));
-    camera.fov = cam.fov + Math.min(14, Math.max(0, ((state.speed - params.cruise) / params.cruise) * 12));
+    camera.fov = cam.fov + (climber ? Math.min(12, Math.max(0, (state.speed - 1.5) * 3)) : Math.min(14, Math.max(0, ((state.speed - params.cruise) / params.cruise) * 12)));
     camera.updateProjectionMatrix();
   };
   placeCamera(0, true);
@@ -284,9 +378,15 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     last = now;
     if (!paused) {
       const c = o.readControls();
+      if (climber) {
+        // Le fil part vers l'endroit que regarde la caméra, un peu au-dessus (on vise devant et en haut).
+        camera.getWorldDirection(aimV).addScaledVector(camera.up, 0.45).normalize();
+        c.aim = [aimV.x, aimV.y, aimV.z];
+      }
+      const hadWeb = !!state.anchor;
       const prev = state;
       state = step(state, c, dt, params, groundAt);
-      if (o.onSfx || o.onHum) {
+      if ((o.onSfx || o.onHum) && !climber) {
         const sfx = sfxStep(prev, state, {
           walker: !!o.bird.walker,
           size: o.bird.wingspan,
@@ -300,8 +400,21 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
         o.onHum?.(sfx.hum);
       }
       bird.root.position.set(state.x, state.y, state.z);
-      bird.root.rotation.set(state.pitch, state.yaw, state.roll);
-      bird.animate(state, c.flap || (!!c.hover && !o.bird.canHover)); // en freinant, l'oiseau bat des ailes
+      if (spider && state.sn && state.sf) {
+        // Orientation de l'araignée : son haut = normale de la surface, son avant = sf (modèle : avant vers -Z).
+        const n = basisY.set(...state.sn);
+        const zb = basisZ.set(-state.sf[0], -state.sf[1], -state.sf[2]);
+        basisX.crossVectors(n, zb).normalize();
+        zb.crossVectors(basisX, n).normalize();
+        basisM.makeBasis(basisX, n, zb);
+        basisQ.setFromRotationMatrix(basisM);
+        bird.root.quaternion.slerp(basisQ, Math.min(1, dt * 14));
+        spider.animate(state, dt);
+        if (!hadWeb && state.anchor) o.onSfx?.({ kind: 'fil', size: o.bird.wingspan, strength: 1 });
+      } else {
+        bird.root.rotation.set(state.pitch, state.yaw, state.roll);
+        bird.animate(state, c.flap || (!!c.hover && !o.bird.canHover)); // en freinant, l'oiseau bat des ailes
+      }
       placeCamera(dt);
       world.update?.(dt, camera);
       // Heure et météo : la carte de nuit garde ses lumières (seule la météo y joue).
@@ -342,7 +455,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     (window as unknown as { __envolCam?: unknown }).__envolCam = () => ({ cam: camera.position.toArray(), fov: camera.fov, back: cam.back });
     (window as unknown as { __envolScene?: unknown }).__envolScene = scene;
     (window as unknown as { __envolSky?: unknown }).__envolSky = clock;
-    (window as unknown as { __envolLiving?: unknown }).__envolLiving = { wild, fauna, thermals, groundAt };
+    (window as unknown as { __envolLiving?: unknown }).__envolLiving = { wild, fauna, thermals, groundAt, spiderSurface, webcast };
     (window as unknown as { __envolBird?: unknown }).__envolBird = bird.root;
     w.__envol = (patch) => {
       if (patch) {

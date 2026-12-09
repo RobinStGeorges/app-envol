@@ -60,6 +60,8 @@ export interface BirdSpec {
   model?: string;
   /** Animal terrestre (chat) : marche, court, saute ; `wingspan` est alors sa taille (longueur du corps, m). */
   walker?: boolean;
+  /** Araignée : grimpe aux murs et au plafond, tire des fils de soie pour se balancer (`wingspan` = envergure des pattes). */
+  climber?: boolean;
 }
 
 export interface DecorSpec {
@@ -112,6 +114,16 @@ export const BIRDS: readonly BirdSpec[] = [
     speed: 0.9, // marche ; course ×4,2
     agility: 2.8,
     walker: true,
+  },
+  {
+    id: 'araignee',
+    name: 'Araignée',
+    colors: { back: '#5e4430', belly: '#3b2a1e', wings: '#9c7c58', beak: '#2e2117', legs: '#5a412d' },
+    wingspan: 0.07, // tégénaire : 7 cm de pattes, corps de 1,5 cm
+    speed: 0.3, // marche ; course ×3
+    agility: 3.2,
+    walker: true,
+    climber: true,
   },
 ];
 

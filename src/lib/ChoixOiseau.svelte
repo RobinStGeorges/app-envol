@@ -101,7 +101,7 @@
         class="card"
         class:cursor={padConnected && cursor === i}
         aria-current={settings.bird === b.id}
-        aria-label={b.walker ? `${b.name}, marche, court et saute. Partir` : `${b.name}, envergure ${envergure(b.wingspan)}. Décoller`}
+        aria-label={b.climber ? `${b.name}, grimpe aux murs et se balance au bout de son fil. Partir` : b.walker ? `${b.name}, marche, court et saute. Partir` : `${b.name}, envergure ${envergure(b.wingspan)}. Décoller`}
         onclick={() => choose(i)}
         onfocus={() => (cursor = i)}
       >
@@ -113,7 +113,7 @@
           {/if}
         </span>
         <span class="name">{b.name}</span>
-        <span class="meta fc-muted">{b.walker ? 'marche, court, saute' : envergure(b.wingspan) + (b.canHover ? ' · vol sur place' : '')}</span>
+        <span class="meta fc-muted">{b.climber ? 'grimpe aux murs, fil de soie' : b.walker ? 'marche, court, saute' : envergure(b.wingspan) + (b.canHover ? ' · vol sur place' : '')}</span>
       </button>
     {/each}
   </div>

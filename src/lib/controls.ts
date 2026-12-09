@@ -12,8 +12,10 @@ export interface Controls {
   flap: boolean;
   /** Sur place (maintenu) : seuls les oiseaux qui savent le faire (colibri). */
   hover?: boolean;
-  /** Se poser / repartir (l'appui bascule). */
+  /** Se poser / repartir (l'appui bascule). Araignée : tirer / lâcher le fil. */
   land?: boolean;
+  /** Araignée : direction visée par le fil (remplie par le moteur d'après la caméra). */
+  aim?: [number, number, number];
 }
 
 export const NEUTRAL: Controls = Object.freeze({ turn: 0, climb: 0, flap: false });
@@ -75,7 +77,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   down: 'Piquer',
   flap: 'Battre des ailes',
   hover: 'Sur place (colibri) / freiner',
-  land: 'Se poser / repartir',
+  land: 'Se poser / repartir (araignée : tirer / lâcher le fil, aussi au clic droit)',
   pause: 'Pause',
 };
 /** Nombre d'emplacements par action (touche principale + secondaire). */

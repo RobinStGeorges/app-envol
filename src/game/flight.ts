@@ -7,6 +7,7 @@
 //   landing  « se poser » (touche Ctrl) : l'oiseau ralentit et descend jusqu'à la surface en dessous
 //   perched  posé : il avance (ou recule) en sautillant, tourne sur place ; battre des ailes ou Ctrl = s'envoler
 //   walk     animal terrestre (chat) : marche, court (Maj), saute (Espace), monte les marches basses
+import { stepSpider } from './araignee';
 import type { Controls } from '../lib/controls';
 import type { Collision, Vec3 } from './colliders';
 
@@ -39,6 +40,12 @@ export interface FlightState {
   airTime?: number;
   /** Animal terrestre : appui sur « sauter » mémorisé un court instant (s restantes). */
   jumpBuffer?: number;
+  /** Araignée : normale de la surface (son « haut »), avant tangent, vitesse en l'air, fil (point d'accroche, longueur). */
+  sn?: [number, number, number];
+  sf?: [number, number, number];
+  sv?: [number, number, number];
+  anchor?: [number, number, number] | null;
+  rope?: number;
 }
 
 export interface FlightParams {
@@ -68,6 +75,8 @@ export interface FlightParams {
   maxFactor?: number;
   /** Animal terrestre (chat) : marche au sol ; `cruise` = vitesse de marche. */
   walker?: boolean;
+  /** Araignée : grimpe partout et tire des fils (araignee.ts). */
+  spider?: import('./araignee').SpiderParams;
   /** Zones interdites au marcheur (eau). */
   wet?: (x: number, z: number) => boolean;
 }
@@ -177,6 +186,7 @@ export function step(
   groundAt: (x: number, z: number) => number = () => 0,
 ): FlightState {
   dt = Math.min(Math.max(dt, 0), 0.05); // évite les sauts si l'onglet a été mis en pause
+  if (p.spider) return stepSpider(s, c, dt, p, p.spider);
   if (p.walker) return stepWalk(s, c, dt, p, groundAt);
   const { mode, takeoff } = nextMode(s, c, p);
   let st: FlightState = { ...s, mode, landHeld: !!c.land };

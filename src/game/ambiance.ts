@@ -79,7 +79,8 @@ export interface Ambiance {
 export type Sfx =
   | { kind: 'aile'; size: number; strength: number }
   | { kind: 'patte'; size: number; strength: number; hard: boolean }
-  | { kind: 'reception'; size: number; strength: number; hard: boolean };
+  | { kind: 'reception'; size: number; strength: number; hard: boolean }
+  | { kind: 'fil'; size: number; strength: number };
 
 type Ctx = AudioContext;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -700,6 +701,20 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
       g.gain.value = 0;
       const p = ctx.createStereoPanner();
       p.pan.value = rand(-0.08, 0.08);
+      if (e.kind === 'fil') {
+        // Fil de soie tiré : « fffit » aigu et bref qui glisse vers le grave.
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.Q.value = 2.5;
+        bp.frequency.setValueAtTime(6500, t);
+        bp.frequency.exponentialRampToValueAtTime(1800, t + 0.16);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.22 * e.strength, t + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+        src.connect(bp).connect(g).connect(p).connect(sfxBus);
+        src.start(t, Math.random() * 3, 0.25);
+        return;
+      }
       if (e.kind === 'aile') {
         // Battement : souffle de bruit filtré qui « balaie » vers le grave à l'abaissée. Plus l'oiseau est
         // grand, plus le son est grave, long et ample ; un petit froissement de plumes en plus.

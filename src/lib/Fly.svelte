@@ -69,6 +69,18 @@
     return k ? keyLabel(k) : '—';
   };
   const hint = $derived.by(() => {
+    if (bird.climber) {
+      const touch = coarse && !padConnected;
+      if (swinging)
+        return touch
+          ? 'Au bout du fil · haut/bas : remonter / descendre · gauche/droite : élan · 🕸️ lâcher'
+          : `Au bout du fil · ${keyFor('up')} / ${keyFor('down')} remonter / descendre · gauche/droite élan · clic droit ou ${keyFor('land')} lâcher`;
+      return walkHint
+        ? touch
+          ? 'Glisse pour marcher, même sur les murs · 🕸️ tirer le fil vers où tu regardes · 🐾 sauter'
+          : `${keyFor('up')} marcher (murs, plafond…) · ${keyFor('hover')} courir · clic droit ou ${keyFor('land')} tirer le fil · ${keyFor('flap')} sauter`
+        : '';
+    }
     if (bird.walker) return walkHint ? (coarse && !padConnected ? 'Glisse pour marcher · 🏃 marche/course · 🐾 sauter' : `${keyFor('up')} marcher · ${keyFor('hover')} courir · ${keyFor('flap')} sauter`) : '';
     if (coarse && !padConnected) {
       if (mode === 'perched') return 'Posé · glisse vers le haut pour sautiller · 🪽 ou ⬆️ pour repartir';
@@ -83,6 +95,7 @@
   let slowCount = 0;
   // Chat : rappel des commandes les premières secondes.
   let walkHint = $state(true);
+  let swinging = $state(false);
   setTimeout(() => (walkHint = false), 9000);
 
   let canvas: HTMLCanvasElement;
@@ -170,6 +183,8 @@
       onFrame: (st, above) => {
         altitude = above;
         if (st.mode !== mode) mode = st.mode;
+        if (!!st.anchor !== swinging) swinging = !!st.anchor && !st.grounded;
+        else if (swinging && st.grounded) swinging = false;
       },
       onFps: (fps) => {
         // Trois mesures de suite sous 24 images/s en mode réaliste : on propose le mode standard.
@@ -257,7 +272,7 @@
     </div>
 
     {#if loading}
-      <div class="overlay"><p class="loading">{decor.model ? 'Chargement de la maison…' : realistic ? 'Préparation du décor réaliste…' : bird.walker ? 'Le chat arrive…' : 'Préparation du vol…'}</p></div>
+      <div class="overlay"><p class="loading">{decor.model ? 'Chargement de la maison…' : realistic ? 'Préparation du décor réaliste…' : bird.climber ? "L'araignée arrive…" : bird.walker ? 'Le chat arrive…' : 'Préparation du vol…'}</p></div>
     {/if}
 
     {#if coarse}
@@ -265,6 +280,7 @@
         invertY={settings.invertY}
         canHover={!!bird.canHover}
         walker={!!bird.walker}
+        climber={!!bird.climber}
         perched={mode === 'perched'}
         onstick={(c) => hub.setTouch(c)}
         onflap={(on) => hub.setTouchFlap(on)}

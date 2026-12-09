@@ -25,7 +25,13 @@ scene.add(new THREE.HemisphereLight('#ffffff', '#7a8a6a', 0.5));
 
 async function main() {
   let bird: BirdModel = buildBird(spec);
-  if (spec.walker) {
+  if (spec.climber) {
+    const { buildSpider } = await import('./game/araignee');
+    bird.dispose();
+    const sp = buildSpider(spec.wingspan);
+    sp.animate({ mode: 'walk', flapPhase: parseFloat(params.get('phase') ?? '0.8'), grounded: true, speed: 0.2 } as never, 0.016);
+    bird = { root: sp.root, animate: () => {}, dispose: () => sp.dispose() };
+  } else if (spec.walker) {
     const { loadGltfChat } = await import('./game/gltfChat');
     bird.dispose();
     bird = await loadGltfChat(spec, `${import.meta.env.BASE_URL}oiseaux/${spec.model}-pc.glb`, { radius: 0.11, detail: 'pc' });

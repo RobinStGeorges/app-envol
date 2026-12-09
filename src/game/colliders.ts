@@ -33,6 +33,18 @@ export interface Colliders {
   resolve(p: Vec3, radius: number): Collision;
   /** Le point est-il dans une boîte (gonflée de `radius`) ? Sert à la caméra. */
   blocked(p: Vec3, radius: number): boolean;
+  /**
+   * Surface de boîte la plus proche à moins de `maxDist` (araignée qui grimpe) : point de contact et normale
+   * sortante. Près d'une arête, la normale est arrondie (direction point → araignée) : elle passe d'une face
+   * à l'autre en douceur. `dist` < 0 si le point est dans la boîte.
+   */
+  nearest(p: Vec3, maxDist: number): SurfaceHit | null;
+}
+
+export interface SurfaceHit {
+  point: Vec3;
+  normal: Vec3;
+  dist: number;
 }
 
 const CELL = 2;
@@ -137,6 +149,50 @@ export function buildColliders(raw: readonly RawBox[]): Colliders {
         if (!moved) break;
       }
       return { pos: { x, y, z }, hit, onTop };
+    },
+    nearest(p, maxDist) {
+      let best: SurfaceHit | null = null;
+      const seen = new Set<number>();
+      // Cellules voisines aussi : une surface peut être à cheval sur deux cases.
+      for (const dx of [-1, 0, 1])
+        for (const dz of [-1, 0, 1]) {
+          const list = grid.get(key(Math.floor(p.x / CELL) + dx, Math.floor(p.z / CELL) + dz));
+          if (!list) continue;
+          for (const idx of list) {
+            if (seen.has(idx)) continue;
+            seen.add(idx);
+            const b = boxes[idx];
+            if (Math.abs(p.y - b.c[1]) > b.reach + maxDist) continue;
+            const l = toLocal(b, p.x, p.y, p.z);
+            const q = [0, 0, 0];
+            for (let i = 0; i < 3; i++) q[i] = Math.max(-b.h[i], Math.min(b.h[i], l[i]));
+            const d = [l[0] - q[0], l[1] - q[1], l[2] - q[2]];
+            let dist = Math.hypot(d[0], d[1], d[2]);
+            let n: [number, number, number];
+            if (dist > 1e-9) n = [d[0] / dist, d[1] / dist, d[2] / dist];
+            else {
+              // À l'intérieur : face la plus proche.
+              let axis = 0;
+              let gap = Infinity;
+              for (let i = 0; i < 3; i++) {
+                const g = b.h[i] - Math.abs(l[i]);
+                if (g < gap) {
+                  gap = g;
+                  axis = i;
+                }
+              }
+              n = [0, 0, 0];
+              n[axis] = l[axis] >= 0 ? 1 : -1;
+              q[axis] = n[axis] * b.h[axis];
+              dist = -gap;
+            }
+            if (dist > maxDist || (best && dist >= best.dist)) continue;
+            const w = toWorldDir(b, q[0], q[1], q[2]);
+            const nw = toWorldDir(b, n[0], n[1], n[2]);
+            best = { point: { x: b.c[0] + w[0], y: b.c[1] + w[1], z: b.c[2] + w[2] }, normal: { x: nw[0], y: nw[1], z: nw[2] }, dist };
+          }
+        }
+      return best;
     },
     blocked(p, radius) {
       for (const idx of near(p.x, p.z)) {
