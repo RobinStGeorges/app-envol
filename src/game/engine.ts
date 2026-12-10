@@ -73,6 +73,10 @@ export interface Engine {
   setMonde(m: { cycle: boolean; meteo: boolean; faune: boolean }): void;
   /** Résolution de l'image : effet immédiat. */
   setResolution(r: Resolution): void;
+  /** Revient au point de départ de la carte (coincé, perdu…). */
+  respawn(): void;
+  /** Décale l'image de `px` pixels vers la droite (menu pause ouvert à gauche : l'animal reste visible). */
+  setViewShift(px: number): void;
   /** Lance une mission (missions.ts) ; son avancement arrive par `onMission`. */
   startMission(id: string): void;
   stopMission(): void;
@@ -457,10 +461,13 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const startState: FlightState = { ...state };
   placeCamera(0, true);
 
+  let viewShift = 0;
   const resize = () => {
     const w = o.canvas.clientWidth || window.innerWidth;
     const h = o.canvas.clientHeight || window.innerHeight;
     renderer.setSize(w, h, false);
+    if (viewShift) camera.setViewOffset(w, h, -viewShift, 0, w, h);
+    else camera.clearViewOffset();
     fx?.resize(w, h);
     visionChain?.setSize(w, h);
     if (vision) vision.uniforms.uAspect.value = w / Math.max(1, h);
@@ -674,6 +681,14 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       params.cruise = o.bird.speed * v.cruise;
       params.maxFactor = v.max;
       params.airmode = !!v.airmode;
+    },
+    setViewShift(px) {
+      viewShift = Math.round(px);
+      resize();
+    },
+    respawn() {
+      state = { ...startState };
+      placeCamera(0, true);
     },
     setResolution(r) {
       if (r === resolution) return;

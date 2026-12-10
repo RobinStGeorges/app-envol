@@ -5,8 +5,9 @@
   import { apercu } from './gridNav';
   import { unlockedBirds } from './missionList';
   import type { Settings } from './settings';
-  import { XBOX, keyHas, padHas, type Bindings, type Controls } from './controls';
-  import KeyBindings from './KeyBindings.svelte';
+  import { NEUTRAL, XBOX, keyHas, padHas, type Bindings, type Controls } from './controls';
+  import PauseMenu from './PauseMenu.svelte';
+  import type { PauseTab } from './menuPause';
   import { createInputHub } from './inputHub';
   import { watchPadButtons } from './padMenu';
   import TouchControls from './TouchControls.svelte';
@@ -33,6 +34,8 @@
     onmonde,
     onspeed,
     onresolution,
+    onpatch,
+    onchangemap,
   }: {
     bird: BirdSpec;
     decor: DecorSpec;
@@ -47,12 +50,16 @@
     onmonde?: (m: MondeSettings) => void;
     onspeed?: (v: SpeedSettings) => void;
     onresolution?: (r: Resolution) => void;
+    /** Autres réglages modifiés dans le menu pause (inclinaison, vibrations, haut/bas inversé). */
+    onpatch?: (p: Partial<Settings>) => void;
+    /** « Changer de carte » : retour au choix de la carte. */
+    onchangemap?: () => void;
   } = $props();
   // svelte-ignore state_referenced_locally
   const baseFov = cameraFor(bird.wingspan).fov;
 
-  /** Écran affiché pendant la pause : menu principal ou association des touches. */
-  let menu = $state<'pause' | 'touches'>('pause');
+  /** Rubrique ouverte à la mise en pause (Missions quand on vient du bouton 🎯). */
+  let pauseTab = $state<PauseTab>('partie');
 
   // svelte-ignore state_referenced_locally
   const realistic = useRealistic(settings, isPhone());
@@ -176,30 +183,20 @@
 
   // ---------- Missions ----------
   const missions = $derived(missionsFor(decor.id));
-  let missionPanel = $state(false);
   let missionStatus = $state<MissionStatus | null>(null);
   let missionId = $state<string | null>(null);
   let records = $state(loadRecords());
   let success = $state<{ time: number; record: boolean; best?: number; timed: boolean; unlocked?: string } | null>(null);
+  // Les missions se choisissent dans le menu pause (rubrique Missions).
   function openMissions() {
-    missionPanel = true;
-    engine?.pause();
-    ambiance?.setPaused(true);
-  }
-  function closeMissions() {
-    missionPanel = false;
-    if (!paused) {
-      engine?.resume();
-      ambiance?.setPaused(false);
-    }
+    pauseTab = 'missions';
+    setPaused(true);
   }
   function launchMission(id: string) {
     success = null;
     missionId = id;
     engine?.startMission(id);
-    paused = false;
-    menu = 'pause';
-    closeMissions();
+    setPaused(false);
   }
   function stopMission() {
     engine?.stopMission();
@@ -225,7 +222,17 @@
   function setPaused(p: boolean) {
     paused = p;
     ambiance?.setPaused(p);
-    if (!p) menu = 'pause';
+    if (!p) {
+      pauseTab = 'partie';
+      engine?.setViewShift(0);
+    }
+    // Les commandes tactiles sont cachées pendant la pause : aucun doigt ne doit rester « appuyé ».
+    if (p) {
+      hub.setTouch(NEUTRAL);
+      hub.setTouchFlap(false);
+      hub.setTouchHover(false);
+      hub.setTouchLand(false);
+    }
     if (p) engine?.pause();
     else engine?.resume();
   }
@@ -252,7 +259,8 @@
   // Ambiance sonore de la carte (synthétisée, aucun fichier) : démarre avec la partie (geste « choisir l'animal »).
   let ambiance: Ambiance | null = null;
   $effect(() => {
-    ambiance?.setVolumes(settings.audio.music, settings.audio.nature, settings.audio.effects);
+    const m = settings.audio.muted ? 0 : 1;
+    ambiance?.setVolumes(settings.audio.music * m, settings.audio.nature * m, settings.audio.effects * m);
   });
 
   onMount(() => {
@@ -324,17 +332,13 @@
 
     const stopPad = watchPadButtons(
       (b) => {
-        if (menu === 'touches') return; // le sous-menu gère lui-même la manette
+        // En pause, le menu gère lui-même la manette (↑↓, A, B, LB/RB…) ; ici, seulement Menu / pause.
         if (b === XBOX.MENU || padHas(settings.bindings, 'pause', b)) setPaused(!paused);
-        else if (paused && (b === XBOX.A || b === XBOX.B)) setPaused(false);
-        else if (paused && b === XBOX.Y) leave();
-        else if (paused && b === XBOX.X) menu = 'touches';
       },
       (c) => (padConnected = c),
     );
 
     const onKey = (e: KeyboardEvent) => {
-      if (menu === 'touches') return;
       // Échap met toujours en pause (même si la touche de pause a été changée ou effacée).
       if (e.code === 'Escape' || keyHas(settings.bindings, 'pause', e.code)) setPaused(!paused);
     };
@@ -366,6 +370,10 @@
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     onexit();
   }
+  function leaveToMap() {
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    (onchangemap ?? onexit)();
+  }
 </script>
 
 <div class="fly">
@@ -388,7 +396,7 @@
       <span class="pill">{bird.name} · {altText} m</span>
     </div>
 
-    {#if missionStatus && !success && !paused && !missionPanel}
+    {#if missionStatus && !success && !paused}
       <div class="mission" role="status">
         <div class="mission-row">
           <strong>🎯 {missionStatus.title}</strong>
@@ -399,7 +407,7 @@
       </div>
     {/if}
 
-    {#if missionStatus?.arrow && !success && !paused && !missionPanel}
+    {#if missionStatus?.arrow && !success && !paused}
       <div class="indice" role="status" aria-label="Indice : direction de la cible, à {Math.round(missionStatus.arrow.dist)} mètres">
         <svg viewBox="0 0 40 40" width="44" height="44" aria-hidden="true" style:transform="rotate({missionStatus.arrow.angle}rad)">
           <circle cx="20" cy="20" r="19" fill="rgba(0,0,0,0.45)" />
@@ -409,7 +417,7 @@
       </div>
     {/if}
 
-    {#if success && missionStatus && !paused && !missionPanel}
+    {#if success && missionStatus && !paused}
       <div class="overlay">
         <div class="fc-card stack center menu">
           <h2>🎉 Mission réussie !</h2>
@@ -433,39 +441,12 @@
       </div>
     {/if}
 
-    {#if missionPanel}
-      <div class="overlay">
-        <div class="fc-card stack menu missions">
-          <h2>🎯 Missions · {decor.name}</h2>
-          {#each missions as m (m.id)}
-            {@const ok = canPlay(m, bird)}
-            {@const rec = records[m.id]}
-            <div class="mission-item" class:done={rec?.done}>
-              <div class="mission-row">
-                <strong>{rec?.done ? '✅' : '⬜'} {m.title}</strong>
-                {#if rec?.best}<span class="fc-muted small">record {formatTime(rec.best)}</span>{/if}
-              </div>
-              <p class="small">{m.goal}</p>
-              {#if ok}
-                <button class="fc-btn fc-btn-primary" onclick={() => launchMission(m.id)}>{missionId === m.id ? 'Recommencer' : 'Lancer'}</button>
-              {:else}
-                <p class="fc-muted small">Avec {NEED_LABEL[m.need]} seulement.</p>
-              {/if}
-            </div>
-          {/each}
-          {#if missionId}
-            <button class="fc-btn fc-btn-block" onclick={() => (stopMission(), closeMissions())}>Arrêter la mission en cours</button>
-          {/if}
-          <button class="fc-btn fc-btn-block" onclick={closeMissions}>Fermer</button>
-        </div>
-      </div>
-    {/if}
 
     {#if loading}
       <div class="overlay"><p class="loading">{decor.model ? 'Chargement de la maison…' : realistic ? 'Préparation du décor réaliste…' : bird.climber ? "L'araignée arrive…" : bird.walker ? 'Le chat arrive…' : 'Préparation du vol…'}</p></div>
     {/if}
 
-    {#if coarse}
+    {#if coarse && !paused}
       <TouchControls
         invertY={settings.invertY}
         canHover={!!bird.canHover || bird.swimmer === 'poisson'}
@@ -487,7 +468,7 @@
       </div>
     {/if}
 
-    {#if (hint || toast) && !paused && !loading && !missionPanel && !success}
+    {#if (hint || toast) && !paused && !loading && !success}
       <p class="mode-hint" role="status">{toast || hint}</p>
     {/if}
 
@@ -495,49 +476,37 @@
       <p class="rotate">Tourne ton téléphone à l'horizontale pour mieux voler</p>
     {/if}
 
-    {#if paused && menu === 'touches'}
-      <div class="overlay">
-        <KeyBindings
-          bindings={settings.bindings}
-          {padConnected}
-          onchange={(b) => onbindings?.(b)}
-          onback={() => (menu = 'pause')}
-          camera={settings.camera}
-          {baseFov}
-          oncamera={(c) => oncamera?.(c)}
-          audio={settings.audio}
-          onaudio={(a) => onaudio?.(a)}
-          speed={settings.speed}
-          onspeed={(v) => onspeed?.(v)}
-          baseSpeed={bird.speed}
-          walker={!!bird.walker}
-          keys={!coarse || padConnected}
-          monde={settings.monde}
-          onmonde={(m) => onmonde?.(m)}
-          resolution={settings.resolution}
-          onresolution={(r) => onresolution?.(r)}
-        />
-      </div>
-    {:else if paused}
-      <div class="overlay">
-        <div class="fc-card stack center menu">
-          <h2>Pause</h2>
-          <button class="fc-btn fc-btn-primary fc-btn-block" onclick={() => setPaused(false)}>Reprendre</button>
-          {#if settings.tilt}
-            <button class="fc-btn fc-btn-block" onclick={calibrate}>Recalibrer l'inclinaison</button>
-            <p class="fc-muted small">Tiens le téléphone comme pour voler tout droit, puis appuie.</p>
-          {/if}
-          {#if missions.length}
-            <button class="fc-btn fc-btn-block" onclick={() => ((paused = false), openMissions())}>🎯 Missions ({missions.filter((m) => records[m.id]?.done).length}/{missions.length})</button>
-          {/if}
-          <button class="fc-btn fc-btn-block" onclick={revoirAide}>❓ Revoir l'aide des commandes</button>
-          <button class="fc-btn fc-btn-block" onclick={() => (menu = 'touches')}>⚙️ Paramètres (vitesse, caméra, son{!coarse || padConnected ? ', touches' : ''})</button>
-          <button class="fc-btn fc-btn-block" onclick={leave}>Changer d'oiseau ou de carte</button>
-          {#if padConnected}
-            <p class="fc-muted small">Manette : A reprendre · X paramètres · Y quitter</p>
-          {/if}
-        </div>
-      </div>
+    {#if paused && !loading}
+      <PauseMenu
+        {bird}
+        {decor}
+        {settings}
+        initialTab={pauseTab}
+        {coarse}
+        {padConnected}
+        {baseFov}
+        {missions}
+        {records}
+        {missionId}
+        missionTitle={missionStatus?.title}
+        missionProgress={missionStatus?.progress}
+        onresume={() => setPaused(false)}
+        onrespawn={() => (engine?.respawn(), setPaused(false))}
+        onchangeanimal={leave}
+        onchangemap={leaveToMap}
+        onlaunch={launchMission}
+        onstopmission={stopMission}
+        onhelp={revoirAide}
+        oncalibrate={calibrate}
+        onpatch={(p) => onpatch?.(p)}
+        onbindings={(b) => onbindings?.(b)}
+        oncamera={(c) => oncamera?.(c)}
+        onaudio={(a) => onaudio?.(a)}
+        onspeed={(v) => onspeed?.(v)}
+        onmonde={(m) => onmonde?.(m)}
+        onresolution={(r) => onresolution?.(r)}
+        onpanel={(w) => engine?.setViewShift(w / 2)}
+      />
     {/if}
   {/if}
 </div>
@@ -631,21 +600,6 @@
     background: rgba(255, 255, 255, 0.2);
     color: #fff;
     font-size: 0.9rem;
-  }
-  .missions {
-    max-height: 85vh;
-    overflow-y: auto;
-    text-align: left;
-  }
-  .mission-item {
-    border-top: 1px solid var(--fc-border);
-    padding: 0.6rem 0;
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-  }
-  .mission-item p {
-    margin: 0;
   }
   .hud {
     position: absolute;

@@ -128,8 +128,9 @@ import { recipeFor, scaleFreq } from '../src/game/ambiance';
 
 describe('ambiance sonore', () => {
   it('volumes par défaut, bornés', () => {
-    expect(parseSettings(null).audio).toEqual({ music: 0.5, nature: 0.8, effects: 0.7 });
-    expect(parseAudio({ music: 3, nature: -1, effects: 2 })).toEqual({ music: 1, nature: 0, effects: 1 });
+    expect(parseSettings(null).audio).toEqual({ music: 0.5, nature: 0.8, effects: 0.7, muted: false });
+    expect(parseAudio({ music: 3, nature: -1, effects: 2 })).toEqual({ music: 1, nature: 0, effects: 1, muted: false });
+    expect(parseAudio({ muted: true }).muted).toBe(true);
     expect(parseAudio({ music: 0.2 }).effects).toBe(0.7);
   });
   it('chaque carte a ses sons : vent et buses en montagne, vagues et mouettes à la mer, oiseaux et voitures à la maison', () => {

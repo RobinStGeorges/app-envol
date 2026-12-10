@@ -52,6 +52,8 @@ export interface AudioSettings {
   nature: number;
   /** Bruitages de l'animal joué : battements d'ailes, pas. */
   effects: number;
+  /** Tout couper d'un coup (les volumes sont gardés pour quand on remet le son). */
+  muted: boolean;
 }
 
 export interface CameraSettings {
@@ -77,7 +79,7 @@ export const DEFAULTS: Settings = {
   graphics: 'auto',
   bindings: DEFAULT_BINDINGS,
   camera: { fov: 0, distance: 1.6, height: 12 },
-  audio: { music: 0.5, nature: 0.8, effects: 0.7 },
+  audio: { music: 0.5, nature: 0.8, effects: 0.7, muted: false },
   speed: { cruise: 1, max: 2.2, airmode: false },
   monde: { cycle: true, meteo: true, faune: true },
   resolution: 'haute',
@@ -138,6 +140,7 @@ export function parseAudio(raw: unknown): AudioSettings {
     music: clamp(a.music, [0, 1], DEFAULTS.audio.music),
     nature: clamp(a.nature, [0, 1], DEFAULTS.audio.nature),
     effects: clamp(a.effects, [0, 1], DEFAULTS.audio.effects),
+    muted: a.muted === true,
   };
 }
 
