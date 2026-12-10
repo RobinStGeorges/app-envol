@@ -59,6 +59,7 @@ export const WILD = {
   hulotte: S('hulotte', 'Chouette hulotte', 0.95, ['#7f5f45', '#cfb08c', '#6e5139', '#7f5f45', '#d8c79a'], 'vol', 6, [4, 14], 4),
   urubu: S('urubu', 'Urubu à tête rouge', 1.75, ['#2e2620', '#3a3028', '#2a231e', '#b8392e', '#efe6d0'], 'plane', 10, [20, 75], 1.3, 1.45),
   corbeau: S('corbeau', 'Grand corbeau', 1.2, ['#101014', '#16161a', '#121216', '#101014', '#0b0b0b'], 'vol', 9, [8, 50], 3.5, 1.1),
+  heron: S('heron', 'Héron cendré', 1.7, ['#8e969e', '#d8dce0', '#7d858e', '#e8eaec', '#d8b040'], 'vol', 7, [4, 25], 2, 1.3),
   chauvesouris: S('chauvesouris', 'Pipistrelle', 0.22, ['#3a2e26', '#4a3c32', '#2a2220', '#3a2e26', '#1a1a1a'], 'zigzag', 6, [2, 10], 10, 0.9),
 } satisfies Record<string, WildSpecies>;
 
@@ -135,18 +136,22 @@ export function presenceFor(decorId: string): Presence[] {
         { sp: W.hulotte, n: 2 },
         { sp: W.chauvesouris, n: 6 },
       ];
-    case 'jardin':
+    case 'parc':
     default:
       return [
+        { sp: W.pigeon, n: 3, when: 'jour' },
+        { sp: W.moineau, n: 2, group: [4, 8], when: 'jour' },
         { sp: W.mesange, n: 2, when: 'jour' },
         { sp: W.merle, n: 2 },
         { sp: W.pie, n: 2, when: 'jour' },
-        { sp: W.hirondelle, n: 4, when: 'jour' },
-        { sp: W.etourneau, n: 1, group: [12, 22], chance: 0.35, when: 'jour' },
-        { sp: W.buse, n: 1, chance: 0.6, when: 'jour' },
-        { sp: W.milan, n: 1, chance: 0.15, when: 'jour' },
-        { sp: W.canard, n: 1, group: [3, 6], chance: 0.3, when: 'jour' },
-        { sp: W.gypaete, n: 1, chance: 0.01, when: 'jour' },
+        { sp: W.corneille, n: 1, when: 'jour' },
+        { sp: W.hirondelle, n: 3, when: 'jour' },
+        { sp: W.mouette, n: 2, when: 'jour' },
+        { sp: W.heron, n: 1, chance: 0.5, when: 'jour' },
+        { sp: W.canard, n: 1, group: [3, 6], chance: 0.4, when: 'jour' },
+        { sp: W.etourneau, n: 1, group: [12, 22], chance: 0.3, when: 'jour' },
+        { sp: W.buse, n: 1, chance: 0.3, when: 'jour' },
+        { sp: W.gypaete, n: 1, chance: 0.005, when: 'jour' },
         { sp: W.chauvesouris, n: 3, when: 'nuit' },
       ];
   }

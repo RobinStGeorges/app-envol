@@ -12,7 +12,12 @@ import { buildSky, SkyClock, type SkyState } from './ciel';
 import { buildWildBirds } from './oiseauxSauvages';
 import { buildFauna } from './faune';
 import { sfxStep } from './bruitages';
+import { MISSIONS, type MissionStatus, type MissionTracker } from './missions';
 import { buildSpider, type SpiderModel, type V3 } from './araignee';
+import { buildVisionLights, createVisionPass, nightVisionLevel } from './visionNocturne';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { Sfx } from './ambiance';
 
 export interface EngineOptions {
@@ -36,6 +41,8 @@ export interface EngineOptions {
   /** Bruitages de l'animal joué (battements d'ailes, pas) et bourdonnement du colibri (0..1, chaque image). */
   onSfx?: (e: Sfx) => void;
   onHum?: (level: number) => void;
+  /** Avancement de la mission en cours (null quand elle est arrêtée). */
+  onMission?: (s: MissionStatus | null) => void;
   /** Reçoit l'heure et la météo environ une fois par seconde (sons). */
   onSky?: (s: SkyState) => void;
   /** Facultatif : reçoit l'état à chaque image (HUD, sons, vibrations…). */
@@ -52,6 +59,9 @@ export interface Engine {
   setSpeed(v: { cruise: number; max: number; airmode?: boolean }): void;
   /** Active ou coupe l'heure qui passe et la météo (effet immédiat ; les animaux, à la partie suivante). */
   setMonde(m: { cycle: boolean; meteo: boolean; faune: boolean }): void;
+  /** Lance une mission (missions.ts) ; son avancement arrive par `onMission`. */
+  startMission(id: string): void;
+  stopMission(): void;
   dispose(): void;
 }
 
@@ -167,16 +177,15 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const clock = new SkyClock(monde.cycle, monde.meteo, night);
   const skyFx = buildSky(scene, track, { mobile, lights: !realistic });
   let sky: SkyState = clock.update(0);
-  const wild = monde.faune
-    ? buildWildBirds(scene, o.decor.id, groundAt, thermals, track, {
+  const makeWild = () =>
+    buildWildBirds(scene, o.decor.id, groundAt, thermals, track, {
         mobile,
         center: { x: world.centerX, z: world.centerZ },
         radius: world.radius,
         ceiling: world.ceiling,
-      })
-    : null;
-  const fauna = monde.faune
-    ? buildFauna(
+      });
+  const makeFauna = () =>
+    buildFauna(
         scene,
         o.decor.id,
         {
@@ -189,9 +198,27 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
         },
         track,
         { mobile },
-      )
-    : null;
+      );
+  // Animaux : selon le réglage « Animaux sauvages » ; une mission qui en a besoin les fait venir.
+  let wild = monde.faune ? makeWild() : null;
+  let fauna = monde.faune ? makeFauna() : null;
   let skyTick = 0;
+  let mission: MissionTracker | null = null;
+  let missionDone = false;
+  let missionKey = '';
+  // Chouette : vision nocturne (passe d'image centrée sur le regard). En mode réaliste elle s'ajoute à la
+  // chaîne existante ; en style standard, petite chaîne dédiée, utilisée seulement quand il fait nuit.
+  const vision = o.bird.nightVision ? createVisionPass() : null;
+  let visionChain: EffectComposer | null = null;
+  if (vision && fx) fx.addPass(vision);
+  else if (vision) {
+    visionChain = new EffectComposer(renderer);
+    visionChain.addPass(new RenderPass(scene, camera));
+    visionChain.addPass(vision);
+    visionChain.addPass(new OutputPass());
+  }
+  let visionLevel = 0;
+  const visionLights = vision ? buildVisionLights(scene, { realistic }) : null;
   // ---------- Araignée : surfaces où s'accrocher et fil de soie ----------
   const aimV = new THREE.Vector3();
   const basisX = new THREE.Vector3();
@@ -362,6 +389,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     const h = o.canvas.clientHeight || window.innerHeight;
     renderer.setSize(w, h, false);
     fx?.resize(w, h);
+    visionChain?.setSize(w, h);
+    if (vision) vision.uniforms.uAspect.value = w / Math.max(1, h);
     camera.aspect = w / Math.max(1, h);
     camera.updateProjectionMatrix();
   };
@@ -425,8 +454,24 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       // Les thermiques naissent du soleil : faibles à l'aube, nuls la nuit, cassés par la pluie.
       thermalScale = night ? 0 : Math.max(0, (sky.daylight - 0.2) / 0.8) * (1 - 0.8 * sky.rain) * (1 - 0.4 * sky.overcast);
       thermalViz.update(dt, thermalScale);
+      if (vision) {
+        visionLevel = nightVisionLevel(sky.daylight);
+        vision.uniforms.uLevel.value = visionLevel;
+        vision.enabled = visionLevel > 0.01;
+        visionLights?.update(camera, visionLevel);
+      }
       wild?.update(dt, camera, sky);
       fauna?.update(dt, camera, sky, state);
+      if (mission && !missionDone) {
+        const st = mission.update({ state, prev, dt, flapping: c.flap || (!!c.hover && !o.bird.canHover), camera });
+        if (st.phase === 'reussie') missionDone = true;
+        // On ne prévient l'écran que si quelque chose de visible a changé (texte, message, dixième de seconde).
+        const key = `${st.progress}|${st.message ?? ''}|${st.phase}|${Math.floor(st.time * 10)}`;
+        if (key !== missionKey) {
+          missionKey = key;
+          o.onMission?.(st);
+        }
+      }
       skyTick -= dt;
       if (skyTick <= 0) {
         skyTick = 1;
@@ -436,6 +481,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       o.onFrame?.(state, state.y - groundAt(state.x, state.z));
     }
     if (fx) fx.render(dt);
+    else if (visionChain && visionLevel > 0.01) visionChain.render(dt);
     else renderer.render(scene, camera);
     // Mesure des images par seconde.
     frames++;
@@ -455,7 +501,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     (window as unknown as { __envolCam?: unknown }).__envolCam = () => ({ cam: camera.position.toArray(), fov: camera.fov, back: cam.back });
     (window as unknown as { __envolScene?: unknown }).__envolScene = scene;
     (window as unknown as { __envolSky?: unknown }).__envolSky = clock;
-    (window as unknown as { __envolLiving?: unknown }).__envolLiving = { wild, fauna, thermals, groundAt, spiderSurface, webcast };
+    (window as unknown as { __envolLiving?: unknown }).__envolLiving = { get wild() { return wild; }, get fauna() { return fauna; }, thermals, groundAt, spiderSurface, webcast };
     (window as unknown as { __envolBird?: unknown }).__envolBird = bird.root;
     w.__envol = (patch) => {
       if (patch) {
@@ -495,12 +541,74 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       clock.cycle = m.cycle;
       clock.weather = m.meteo;
     },
+    startMission(id) {
+      mission?.dispose();
+      mission = null;
+      missionDone = false;
+      const def = MISSIONS.find((m) => m.id === id);
+      if (!def) return;
+      wild ??= makeWild();
+      fauna ??= makeFauna();
+      const w = wild;
+      const f = fauna;
+      mission = def.create(
+        {
+          decorId: o.decor.id,
+          birdId: o.bird.id,
+          wingspan: o.bird.wingspan,
+          walker: !!o.bird.walker,
+          scene,
+          groundAt,
+          ceiling: world.ceiling,
+          placements: world.placements,
+          spawn: world.spawn,
+          herds: world.herds,
+          animals: (sp) => f.find(sp),
+          wild: () => w.list,
+          fish: () => f.fish(),
+        },
+        {
+          teleport: (p) => {
+            const g = groundAt(p.x, p.z);
+            const walker = !!o.bird.walker;
+            state = {
+              ...state,
+              x: p.x,
+              z: p.z,
+              y: g + params.radius + (walker ? 0 : Math.max(p.above, 1)),
+              yaw: p.yaw,
+              pitch: p.pitch ?? 0,
+              roll: 0,
+              speed: walker ? 0 : params.cruise * (p.speed ?? 1),
+              vy: 0,
+              mode: walker ? 'walk' : 'fly',
+              grounded: walker,
+              ...(climber ? { sn: [0, 1, 0] as [number, number, number], sf: [-Math.sin(p.yaw), 0, -Math.cos(p.yaw)] as [number, number, number], anchor: null, sv: [0, 0, 0] as [number, number, number] } : {}),
+            };
+            placeCamera(0, true);
+          },
+          forceTime: (t) => (clock.force = t),
+          boostFish: (on) => f.boostFish(on),
+          drum: (pan, gain) => o.onSfx?.({ kind: 'tambour', size: 0.2, strength: gain, pan }),
+        },
+      );
+    },
+    stopMission() {
+      mission?.dispose();
+      mission = null;
+      clock.force = null;
+      o.onMission?.(null);
+    },
     dispose() {
       cancelAnimationFrame(raf);
       ro.disconnect();
       document.removeEventListener('visibilitychange', onVis);
       fx?.dispose();
+      mission?.dispose();
       living.forEach((d) => d.dispose());
+      visionChain?.dispose();
+      visionLights?.dispose();
+      vision?.dispose();
       bird.dispose();
       world.dispose();
       renderer.dispose();

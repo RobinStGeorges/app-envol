@@ -6,6 +6,7 @@
 //   - `buildFauna` : modèles et animation.
 import * as THREE from 'three';
 import { mulberry32 } from './terrain';
+import { PARC } from './parc';
 
 export interface Critter {
   id: string;
@@ -33,6 +34,12 @@ export interface Critter {
   legs?: number;
   /** Reptile : corps plat, pattes écartées sur les côtés, longue queue effilée. */
   reptile?: boolean;
+  /** Joueur (chiens) : probabilité de partir en courant plutôt qu'au pas ; ils ne fuient pas. */
+  playful?: number;
+  /** Bois de cerf. */
+  antlers?: boolean;
+  /** Revient toujours à son repaire après une fuite (cerf caché). */
+  homebody?: boolean;
 }
 
 const C = (c: Critter) => c;
@@ -44,11 +51,18 @@ export const CRITTERS = {
   sanglier: C({ id: 'sanglier', name: 'Sanglier', len: 1.3, height: 0.7, colors: { body: '#3a2e26', belly: '#2e2620', head: '#352a22', legs: '#221a16' }, gait: 'pas', walk: 0.7, run: 5, shy: 10, range: 30, ears: 'pointe', tail: 'court', snout: 1.4, legs: 0.38 }),
   herisson: C({ id: 'herisson', name: 'Hérisson', len: 0.24, height: 0.1, colors: { body: '#5a4a3a', belly: '#9a8270', head: '#a08a76', legs: '#3a2e26' }, gait: 'pas', walk: 0.25, run: 0.4, shy: 0, range: 8, ears: 'rond', snout: 0.8, spiky: true }),
   lezard: C({ id: 'lezard', name: 'Lézard', len: 0.28, height: 0.06, colors: { body: '#8a6a3c', belly: '#d8c08a', head: '#7a5c32', legs: '#6a4e2c' }, gait: 'pas', walk: 0.35, run: 3.2, shy: 4, range: 10, tail: 'long', snout: 0.7, legs: 0.5, reptile: true }),
+  labrador: C({ id: 'labrador', name: 'Labrador', len: 0.85, height: 0.56, colors: { body: '#d9a65a', belly: '#e8c48a', head: '#d9a65a', legs: '#c9944a' }, gait: 'pas', walk: 1.3, run: 6.5, shy: 0, range: 45, ears: 'rond', tail: 'long', snout: 1.1, playful: 0.7 }),
+  border: C({ id: 'border', name: 'Border collie', len: 0.75, height: 0.5, colors: { body: '#1c1c1c', belly: '#f2f2f2', head: '#1c1c1c', legs: '#f2f2f2', accent: '#f2f2f2' }, gait: 'pas', walk: 1.5, run: 7.5, shy: 0, range: 60, ears: 'pointe', tail: 'touffe', snout: 1.1, playful: 0.85 }),
+  beagle: C({ id: 'beagle', name: 'Beagle', len: 0.55, height: 0.36, colors: { body: '#a8682e', belly: '#f2ece0', head: '#a8682e', legs: '#f2ece0', accent: '#f2ece0' }, gait: 'pas', walk: 1.1, run: 5, shy: 0, range: 35, ears: 'rond', tail: 'long', snout: 1, playful: 0.55 }),
+  ecureuil: C({ id: 'ecureuil', name: 'Écureuil roux', len: 0.22, height: 0.12, colors: { body: '#b5562a', belly: '#f0e2cc', head: '#b5562a', legs: '#9a4622' }, gait: 'bond', walk: 0.8, run: 4, shy: 5, range: 15, ears: 'pointe', tail: 'touffe', snout: 0.5 }),
+  cerf: C({ id: 'cerf', name: 'Cerf', len: 1.7, height: 1.15, colors: { body: '#7a4e2c', belly: '#b08a62', head: '#6e4628', legs: '#5a3a22', accent: '#e8dcc8' }, gait: 'pas', walk: 0.6, run: 9, shy: 13, range: 5, ears: 'pointe', tail: 'court', snout: 0.9, neck: 1, legs: 0.62, antlers: true, homebody: true }),
   chat: C({ id: 'chat', name: 'Chat du quartier', len: 0.46, height: 0.25, colors: { body: '#2a2a2a', belly: '#f2f2f2', head: '#2a2a2a', legs: '#f2f2f2' }, gait: 'pas', walk: 0.6, run: 4, shy: 3, range: 18, ears: 'pointe', tail: 'long', snout: 0.4 }),
 };
 
 export interface FaunaPlan {
   ground: { sp: Critter; n: number; when?: 'jour' | 'nuit' }[];
+  /** Animaux à un endroit précis (le cerf caché dans son bosquet). */
+  hidden?: { sp: Critter; x: number; z: number }[];
   ducks: number;
   fish: boolean;
   butterflies: number;
@@ -62,7 +76,7 @@ export function faunaFor(decorId: string): FaunaPlan {
     case 'montagne':
       return { ground: [{ sp: K.marmotte, n: 6 }, { sp: K.renard, n: 1 }, { sp: K.chevreuil, n: 2 }], ducks: 0, fish: false, butterflies: 8, fireflies: 0 };
     case 'foret':
-      return { ground: [{ sp: K.chevreuil, n: 5 }, { sp: K.sanglier, n: 3 }, { sp: K.renard, n: 2 }, { sp: K.lapin, n: 4 }, { sp: K.herisson, n: 2, when: 'nuit' }], ducks: 0, fish: false, butterflies: 10, fireflies: 40 };
+      return { ground: [{ sp: K.chevreuil, n: 5 }, { sp: K.sanglier, n: 5 }, { sp: K.renard, n: 2 }, { sp: K.lapin, n: 4 }, { sp: K.herisson, n: 2, when: 'nuit' }], ducks: 0, fish: false, butterflies: 10, fireflies: 40 };
     case 'mer':
       return { ground: [{ sp: K.lapin, n: 3 }, { sp: K.renard, n: 1 }], ducks: 6, fish: true, butterflies: 4, fireflies: 0 };
     case 'maison':
@@ -71,10 +85,25 @@ export function faunaFor(decorId: string): FaunaPlan {
       // Lézards au soleil (de jour), lièvres du désert ; canards sur la mare de l'oasis, papillons autour.
       return { ground: [{ sp: K.lezard, n: 10, when: 'jour' }, { sp: K.lapin, n: 3 }, { sp: K.renard, n: 1, when: 'nuit' }], ducks: 4, fish: false, butterflies: 8, fireflies: 12 };
     case 'nuit':
-      return { ground: [{ sp: K.renard, n: 2 }, { sp: K.chevreuil, n: 3 }, { sp: K.herisson, n: 3 }, { sp: K.lapin, n: 4 }], ducks: 0, fish: false, butterflies: 0, fireflies: 90 };
-    case 'jardin':
+      return { ground: [{ sp: K.renard, n: 2 }, { sp: K.chevreuil, n: 3 }, { sp: K.herisson, n: 8 }, { sp: K.lapin, n: 4 }], ducks: 0, fish: false, butterflies: 0, fireflies: 90 };
+    case 'parc':
     default:
-      return { ground: [{ sp: K.lapin, n: 6 }, { sp: K.herisson, n: 2, when: 'nuit' }, { sp: K.renard, n: 1 }, { sp: K.chevreuil, n: 2 }], ducks: 5, fish: true, butterflies: 16, fireflies: 30 };
+      // Des chiens qui jouent sur les pelouses, des écureuils, des canards sur le lac, et un cerf caché.
+      return {
+        ground: [
+          { sp: K.labrador, n: 1, when: 'jour' },
+          { sp: K.border, n: 1, when: 'jour' },
+          { sp: K.beagle, n: 1, when: 'jour' },
+          { sp: K.ecureuil, n: 5, when: 'jour' },
+          { sp: K.lapin, n: 2 },
+          { sp: K.herisson, n: 2, when: 'nuit' },
+        ],
+        hidden: [{ sp: K.cerf, x: PARC.thicket.x, z: PARC.thicket.z }],
+        ducks: 9,
+        fish: true,
+        butterflies: 16,
+        fireflies: 25,
+      };
   }
 }
 
@@ -94,6 +123,8 @@ export interface CritterState {
   hz: number;
   speed: number;
   phase: number;
+  /** En train de courir (chiens qui jouent). */
+  fast?: boolean;
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -124,7 +155,7 @@ export function stepCritter(
       const r = Math.sqrt(rnd()) * sp.range;
       const tx = st.hx + Math.cos(a) * r;
       const tz = st.hz + Math.sin(a) * r;
-      if (ok(tx, tz)) return { ...st, mode: 'marche', tx, tz, timer: 20 };
+      if (ok(tx, tz)) return { ...st, mode: 'marche', tx, tz, timer: 20, fast: rnd() < (sp.playful ?? 0) };
     }
     return { ...st, timer: 1 };
   }
@@ -134,14 +165,15 @@ export function stepCritter(
   const fleeing = st.mode === 'fuite';
   const timer = st.timer - dt;
   if (dist < Math.max(0.3, sp.len * 0.5) || timer <= 0) {
-    if (fleeing) return { ...st, mode: 'pause', timer: 1 + rnd() * 2, hx: st.x, hz: st.z };
-    return { ...st, mode: 'pause', timer: 1.5 + rnd() * 6 };
+    if (fleeing) return { ...st, mode: 'pause', timer: 1 + rnd() * 2, hx: sp.homebody ? st.hx : st.x, hz: sp.homebody ? st.hz : st.z };
+    // Les chiens qui jouent repartent presque aussitôt.
+    return { ...st, mode: 'pause', timer: sp.playful ? 0.3 + rnd() * 2.5 : 1.5 + rnd() * 6 };
   }
   const want = Math.atan2(-dx, -dz);
   const diff = wrap(want - st.yaw);
-  const turn = fleeing ? 6 : 2;
+  const turn = fleeing ? 6 : st.fast ? 4.5 : 2;
   const yaw = wrap(st.yaw + Math.max(-turn * dt, Math.min(turn * dt, diff)));
-  const target = (fleeing ? sp.run : sp.walk) * (Math.abs(diff) > 1.2 ? 0.3 : 1);
+  const target = (fleeing || st.fast ? sp.run : sp.walk) * (Math.abs(diff) > 1.2 ? (st.fast ? 0.6 : 0.3) : 1);
   const speed = st.speed + (target - st.speed) * Math.min(1, dt * (fleeing ? 6 : 2));
   const nx = st.x - Math.sin(yaw) * speed * dt;
   const nz = st.z - Math.cos(yaw) * speed * dt;
@@ -232,6 +264,28 @@ export function makeCritter(sp: Critter, track: <T extends { dispose(): void }>(
       head.add(e);
     }
   }
+  if (sp.antlers) {
+    // Bois : merrain qui monte en V, trois andouillers de chaque côté.
+    const boneMat = mats.get('bois') ?? (mats.set('bois', track(new THREE.MeshLambertMaterial({ color: '#d8c8a8', flatShading: true }))), mats.get('bois')!);
+    const seg = track(new THREE.CylinderGeometry(hr * 0.07, hr * 0.1, 1, 5));
+    seg.translate(0, 0.5, 0);
+    for (const s of [-1, 1]) {
+      const beam = new THREE.Group();
+      beam.position.set(s * hr * 0.3, hr * 0.7, hr * 0.1);
+      beam.rotation.set(-0.35, 0, -s * 0.45);
+      const main = new THREE.Mesh(seg, boneMat);
+      main.scale.set(1, hr * 3.2, 1);
+      beam.add(main);
+      for (let k = 0; k < 3; k++) {
+        const tine = new THREE.Mesh(seg, boneMat);
+        tine.scale.set(0.7, hr * (1.1 - k * 0.15), 0.7);
+        tine.position.y = hr * (0.9 + k * 0.9);
+        tine.rotation.set(-0.9, 0, s * 0.2);
+        beam.add(tine);
+      }
+      head.add(beam);
+    }
+  }
   let tail: THREE.Object3D | null = null;
   if (sp.tail) {
     const tg = new THREE.Group();
@@ -287,6 +341,12 @@ export function makeCritter(sp: Critter, track: <T extends { dispose(): void }>(
 
 export interface Fauna {
   update(dt: number, camera: THREE.Camera, sky: { daylight: number }, player?: { x: number; y: number; z: number }): void;
+  /** Positions des animaux d'une espèce (toujours dans le même ordre : un indice = un animal ; missions). */
+  find(id: string): { x: number; y: number; z: number }[];
+  /** Poisson en plein saut (ou null). */
+  fish(): { x: number; y: number; z: number } | null;
+  /** Mission de pêche : sauts plus fréquents, plus hauts, devant l'animal. */
+  boostFish(on: boolean): void;
   readonly animals: CritterState[];
 }
 
@@ -342,6 +402,15 @@ export function buildFauna(
       rigs.push(rig);
       when.push(w);
     }
+  }
+
+  // Animaux à une place précise (le cerf dans son bosquet) : toujours là, jour et nuit.
+  for (const h of plan.hidden ?? []) {
+    animals.push({ x: h.x, z: h.z, yaw: rnd() * 6.28, mode: 'pause', timer: 2, tx: h.x, tz: h.z, hx: h.x, hz: h.z, speed: 0, phase: 0 });
+    const rig = makeCritter(h.sp, track, mats);
+    scene.add(rig.root);
+    rigs.push(rig);
+    when.push(undefined);
   }
 
   // --- Canards sur l'eau
@@ -424,9 +493,25 @@ export function buildFauna(
   }
 
   const okMove = (x: number, z: number) => dry(x, z);
+  let fishBoost = false;
+  const fwdV = new THREE.Vector3();
   let time = 0;
   return {
     animals,
+    find(id) {
+      const out: { x: number; y: number; z: number }[] = [];
+      rigs.forEach((r, i) => {
+        if (r.sp.id === id) out.push({ x: animals[i].x, y: g(animals[i].x, animals[i].z), z: animals[i].z });
+      });
+      return out;
+    },
+    fish() {
+      return fish && fish.t > 0 && fish.m.visible ? { x: fish.m.position.x, y: fish.m.position.y, z: fish.m.position.z } : null;
+    },
+    boostFish(on) {
+      fishBoost = on;
+      if (fish && on) fish.wait = Math.min(fish.wait, 1.5);
+    },
     update(dt, camera, sky, player) {
       time += dt;
       const cam = camera.position;
@@ -481,10 +566,12 @@ export function buildFauna(
       if (fish) {
         fish.wait -= dt;
         if (fish.wait <= 0 && fish.t === 0) {
-          // Nouveau saut, dans l'eau pas trop loin de la caméra.
-          for (let i = 0; i < 20; i++) {
-            const a = rnd() * 6.28;
-            const r = 8 + rnd() * 40;
+          // Nouveau saut, dans l'eau pas trop loin de la caméra (pêche : droit devant).
+          camera.getWorldDirection(fwdV);
+          const ahead = Math.atan2(fwdV.z, fwdV.x);
+          for (let i = 0; i < 30; i++) {
+            const a = fishBoost ? ahead + (rnd() - 0.5) * 0.9 : rnd() * 6.28;
+            const r = fishBoost ? 10 + rnd() * 22 : 8 + rnd() * 40;
             const x = cam.x + Math.cos(a) * r;
             const z = cam.z + Math.sin(a) * r;
             if (world.wet?.(x, z) && g(x, z) <= 0.01) {
@@ -495,14 +582,14 @@ export function buildFauna(
               break;
             }
           }
-          fish.wait = 4 + rnd() * 8;
+          fish.wait = fishBoost ? 1.5 + rnd() * 2 : 4 + rnd() * 8;
         }
         if (fish.t > 0) {
           fish.t += dt;
-          const T = 0.8;
+          const T = fishBoost ? 1.3 : 0.8;
           const u = fish.t / T;
           fish.m.visible = u < 1;
-          fish.m.position.set(fish.x - Math.sin(fish.yaw) * u * 0.8, Math.sin(u * Math.PI) * 0.6, fish.z - Math.cos(fish.yaw) * u * 0.8);
+          fish.m.position.set(fish.x - Math.sin(fish.yaw) * u * 0.8, Math.sin(u * Math.PI) * (fishBoost ? 1.1 : 0.6), fish.z - Math.cos(fish.yaw) * u * 0.8);
           fish.m.rotation.set((0.5 - u) * 2.4, fish.yaw, 0, 'YXZ');
           if (u >= 1) fish.t = 0;
         }

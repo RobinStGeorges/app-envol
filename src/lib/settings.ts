@@ -64,7 +64,7 @@ export type Graphics = 'auto' | 'standard' | 'realiste';
 
 export const DEFAULTS: Settings = {
   bird: 'mesange',
-  decor: 'jardin',
+  decor: 'parc',
   tilt: false,
   tiltNeutral: null,
   invertY: false,

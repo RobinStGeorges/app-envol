@@ -110,7 +110,7 @@ describe('autres animaux', () => {
 describe('thermiques', () => {
   it('un oiseau qui plane dans un thermique prend de l’altitude, pas à côté', () => {
     const flat = () => 0;
-    const list = thermalsFor('jardin', flat);
+    const list = thermalsFor('parc', flat);
     expect(list.length).toBeGreaterThan(0);
     const t = list[0];
     expect(liftAt(list, t.x, 20, t.z)).toBeGreaterThan(1);

@@ -7,6 +7,7 @@ import type { Colliders } from './colliders';
 import { CEILING, heightAt, mulberry32, seedOf, WORLD_RADIUS } from './terrain';
 import { buildMontagne } from './montagne';
 import { buildCanyon, CANYON } from './canyon';
+import { buildParc, onPath, PARC, parcPlacements } from './parc';
 import { buildIbex } from './bouquetins';
 import { addDetail } from './detail';
 
@@ -43,6 +44,8 @@ export interface WorldInfo {
   wet?: (x: number, z: number) => boolean;
   /** Zones où ne pas faire pousser d'herbe (maison, rue…). */
   noGrass?: (x: number, z: number) => boolean;
+  /** Centres des hardes de bouquetins (montagne ; missions). */
+  herds?: () => { x: number; z: number }[];
   /** Éléments vivants du décor (animaux, nuages), appelé à chaque image. */
   update?: (dt: number, camera?: THREE.Camera) => void;
   dispose: () => void;
@@ -130,6 +133,7 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
   scene.add(hemi, sun);
 
   // Relief : un disque de terrain, en facettes (flatShading) pour le style low-poly.
+  let herds: WorldInfo['herds'];
   const canyon = d.id === 'canyon';
   // Canyon : couloirs de 20 m et falaises en gradins, il faut un maillage fin (≈ 2,6 m, 3,5 m sur téléphone).
   const size = canyon ? 720 : WORLD_RADIUS * 2.6;
@@ -139,7 +143,13 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
         ? 210
         : 280
       : 300
-    : opts.props
+    : d.id === 'parc'
+      ? opts.props
+        ? opts.mobile
+          ? 170
+          : 220
+        : 240 // allées et berges du lac : maillage plus fin
+      : opts.props
       ? d.id === 'montagne'
         ? 128
         : 96
@@ -166,11 +176,20 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
   }
 
   // Mode réaliste : deux fois plus d'arbres (ils sont dessinés en instances, donc peu coûteux).
-  const placements = canyon ? [] : decorPlacements(d, opts.props ? 1 : d.id === 'foret' ? 3 : 2);
+  const placements = canyon
+    ? []
+    : d.id === 'parc'
+      ? parcPlacements(opts.props ? 1 : 1.4)
+          .filter((p) => p.kind === 'arbre' || p.kind === 'sapin')
+          .map((p) => ({ kind: (p.kind === 'sapin' ? 'conifer' : 'leafy') as PropKind, x: p.x, y: p.y, z: p.z, s: p.s, rot: p.rot, color: p.color ?? '#4f8f3a' }))
+      : decorPlacements(d, opts.props ? 1 : d.id === 'foret' ? 3 : 2);
   const updaters: ((dt: number, camera?: THREE.Camera) => void)[] = [];
   if (d.id === 'montagne' && opts.props) {
     // Montagne en style standard : relief coloré, forêt, ciel et nuages dédiés (montagne.ts).
     updaters.push(buildMontagne(scene, ground, track, { mobile: !!opts.mobile }).update);
+  } else if (d.id === 'parc') {
+    // Parc (les deux modes) : pelouses tondues, allées, lac, mobilier, kiosque ; arbres low-poly en standard.
+    buildParc(scene, ground, track, { mobile: !!opts.mobile, realistic: !opts.props });
   } else if (canyon) {
     // Canyon (les deux modes) : strates colorées, cactus, palmiers de l'oasis ; ciel dédié en style standard.
     updaters.push(buildCanyon(scene, ground, track, { mobile: !!opts.mobile, realistic: !opts.props }).update);
@@ -178,7 +197,21 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
   if (d.id === 'montagne') {
     // Bouquetins (les deux modes graphiques).
     const groundOnly = (x: number, z: number) => heightAt(x, z, d);
-    updaters.push(buildIbex(scene, groundOnly, track, { perHerd: opts.mobile ? 4 : 5 }).update);
+    const ibex = buildIbex(scene, groundOnly, track, { perHerd: opts.mobile ? 4 : 5 });
+    updaters.push(ibex.update);
+    herds = () => {
+      // Un centre par harde (tous les bouquetins d'une harde partagent le même territoire).
+      const seen = new Map<string, { x: number; z: number; n: number }>();
+      for (const a of ibex.animals) {
+        const k = `${a.hx.toFixed(1)},${a.hz.toFixed(1)}`;
+        const h = seen.get(k) ?? { x: 0, z: 0, n: 0 };
+        h.x += a.x;
+        h.z += a.z;
+        h.n++;
+        seen.set(k, h);
+      }
+      return [...seen.values()].map((h) => ({ x: h.x / h.n, z: h.z / h.n }));
+    };
   }
 
   if (d.night) {
@@ -199,17 +232,26 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
   return {
     groundAt: (x, z) => Math.max(heightAt(x, z, d), d.water ? 0 : -Infinity),
     // Canyon : départ au bord de la mare de l'oasis.
-    spawn: canyon ? { x: 0, z: CANYON.pond + 12, yaw: 0, above: 0 } : { x: 0, z: 0, yaw: 0, above: 0 },
+    spawn: canyon
+      ? { x: 0, z: CANYON.pond + 12, yaw: 0, above: 0 }
+      : d.id === 'parc'
+        ? { ...PARC.spawn, above: 0 }
+        : { x: 0, z: 0, yaw: 0, above: 0 },
     radius: WORLD_RADIUS,
     centerX: 0,
     centerZ: 0,
     ceiling: canyon ? CANYON.ceiling : CEILING,
+    herds,
     colliders: null,
     placements,
     ground: [ground],
     water,
     // Canyon : de l'herbe seulement autour de la mare de l'oasis.
-    noGrass: canyon ? (x, z) => Math.hypot(x, z) > CANYON.grass || heightAt(x, z, d) < 0.25 : d.water ? (x, z) => heightAt(x, z, d) < 0.25 : undefined,
+    noGrass: canyon
+      ? (x, z) => Math.hypot(x, z) > CANYON.grass || heightAt(x, z, d) < 0.25
+      : d.id === 'parc'
+        ? (x, z) => onPath(x, z) || heightAt(x, z, d) < 0.25 // pas d'herbe sur les allées
+        : d.water ? (x, z) => heightAt(x, z, d) < 0.25 : undefined,
     wet: d.water ? (x, z) => heightAt(x, z, d) < -0.03 : undefined,
     update: updaters.length ? (dt, camera) => updaters.forEach((u) => u(dt, camera)) : undefined,
     dispose: () => {

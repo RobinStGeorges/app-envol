@@ -18,12 +18,12 @@ BASE = os.environ.get('ENVOL_URL', 'http://127.0.0.1:5183/envol/')
 OUT = os.path.join(os.path.dirname(__file__), '..', 'public', 'apercus')
 CHROME = os.environ.get('CHROME')  # chemin de Chrome si Playwright n'a pas son propre navigateur
 
-DECORS = ['maison', 'jardin', 'foret', 'montagne', 'mer', 'canyon', 'nuit']
+DECORS = ['maison', 'parc', 'foret', 'montagne', 'mer', 'canyon', 'nuit']
 BIRDS = ['colibri', 'mesange', 'rougegorge', 'hirondelle', 'pie', 'hulotte', 'buse', 'gypaete']
 # Point de vue de chaque carte : hauteur au-dessus du sol (m), orientation (rad, None = celle du départ), décalage.
 VUES = {
     'maison': dict(above=11, yaw=None, dx=-1, dz=-7),
-    'jardin': dict(above=7, yaw=0.6, dx=0, dz=0),
+    'parc': dict(above=9, yaw=0.35, dx=0, dz=0),
     'foret': dict(above=5, yaw=0.3, dx=30, dz=-20),
     'montagne': dict(above=22, yaw=2.2, dx=0, dz=0),
     'mer': dict(above=7, yaw=2.5, dx=0, dz=0),

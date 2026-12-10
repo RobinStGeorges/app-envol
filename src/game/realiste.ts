@@ -31,6 +31,8 @@ export interface RealisticFx {
   /** Heure et météo (ciel.ts) : soleil, lumière, brume. */
   setSky(s: import('./ciel').SkyState): void;
   render(dt: number): void;
+  /** Ajoute une passe d'image (vision nocturne…) avant le halo et la sortie. */
+  addPass(pass: import('three/examples/jsm/postprocessing/Pass.js').Pass): void;
   resize(w: number, h: number): void;
   dispose(): void;
 }
@@ -47,10 +49,12 @@ interface Mood {
   snowAbove?: number;
   /** Désert (canyon) : couleurs du relief prises dans ses sommets (strates), la texture n'apporte que le grain. */
   desert?: boolean;
+  /** Allées (parc) : attribut `pathMask` des sommets (1 = sable, entre les deux = berge), texture de terre. */
+  paths?: boolean;
 }
 
 const MOODS: Record<string, Mood> = {
-  jardin: { elevation: 38, azimuth: 160, turbidity: 2.5, fog: 0.0028, exposure: 0.85, grass: { base: '#2f5a1c', tip: '#8fbf4a', density: 1 } },
+  parc: { elevation: 38, azimuth: 160, turbidity: 2.5, fog: 0.0026, exposure: 0.85, grass: { base: '#2f5a1c', tip: '#8fbf4a', density: 1 }, paths: true },
   foret: { elevation: 24, azimuth: 120, turbidity: 4, fog: 0.0045, exposure: 0.8, grass: { base: '#243f17', tip: '#6f9a3a', density: 0.8 } },
   montagne: { elevation: 42, azimuth: 200, turbidity: 3, fog: 0.0016, exposure: 0.85, grass: { base: '#3b5a22', tip: '#a3b866', density: 0.6 }, snowAbove: 48 },
   mer: { elevation: 16, azimuth: 250, turbidity: 4, fog: 0.0022, exposure: 0.8, grass: { base: '#5c6a2c', tip: '#c9c07a', density: 0.45 }, sandBelow: 3.2 },
@@ -61,7 +65,7 @@ const MOODS: Record<string, Mood> = {
 
 /** Variantes d'arbres ez-tree par décor, et hauteur réelle visée (m). */
 const TREES: Record<string, { conifer: string[]; leafy: string[] }> = {
-  jardin: { conifer: ['Pine Small'], leafy: ['Oak Small', 'Ash Small', 'Aspen Small'] },
+  parc: { conifer: ['Pine Medium'], leafy: ['Oak Medium', 'Ash Medium', 'Aspen Medium'] },
   foret: { conifer: ['Pine Medium', 'Pine Large'], leafy: ['Oak Medium', 'Ash Medium'] },
   montagne: { conifer: ['Pine Medium', 'Pine Small'], leafy: ['Aspen Small'] },
   mer: { conifer: ['Pine Small'], leafy: ['Bush 1', 'Bush 2'] },
@@ -75,7 +79,7 @@ const isSrgbColorTex = (t: THREE.Texture | null) => t && (t.colorSpace = THREE.S
 
 export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx> {
   const { renderer, scene, camera, decor: d, world } = ctx;
-  const mood = MOODS[d.id] ?? MOODS.jardin;
+  const mood = MOODS[d.id] ?? MOODS.parc;
   const disposables: { dispose(): void }[] = [];
   const track = <T extends { dispose(): void }>(x: T) => (disposables.push(x), x);
   const night = !!d.night;
@@ -233,16 +237,16 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
     sh.uniforms.uSnow = { value: mood.snowAbove ?? 1e9 };
     sh.uniforms.uDesert = { value: mood.desert ? 1 : 0 };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNorm;')
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNorm;\nvarying float vPath;${mood.paths ? '\nattribute float pathMask;' : ''}`)
       .replace(
         '#include <worldpos_vertex>',
-        '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWNorm = normalize(mat3(modelMatrix) * objectNormal);',
+        `#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWNorm = normalize(mat3(modelMatrix) * objectNormal);\nvPath = ${mood.paths ? 'pathMask' : '0.0'};`,
       );
     sh.fragmentShader = sh.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-        varying vec3 vWPos; varying vec3 vWNorm;
+        varying vec3 vWPos; varying vec3 vWNorm; varying float vPath;
         uniform sampler2D tGrass; uniform sampler2D tDirt; uniform vec3 uTint; uniform float uSand; uniform float uSnow; uniform float uDesert;
         float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -266,6 +270,8 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
         float snow = smoothstep(uSnow - 6.0, uSnow + 4.0, vWPos.y + n * 8.0) * (1.0 - smoothstep(0.45, 0.65, slope));
         col = mix(col, vec3(0.93, 0.95, 0.98), snow);
         // Désert : la couleur vient des sommets (vColor, appliquée ensuite) ; ici seulement le grain de la roche.
+        // Allées de sable du parc (et berges du lac, plus sombres).
+        if (vPath > 0.01) col = mix(col, vec3(clamp(dot(dirt, vec3(0.333)) / 0.046, 0.7, 1.3)) * (vPath > 0.9 ? vec3(0.85, 0.74, 0.55) : vec3(0.42, 0.36, 0.26)), smoothstep(0.0, 0.6, vPath));
         if (uDesert > 0.5) col = vec3(clamp(dot(dirt, vec3(0.333)) / 0.046, 0.6, 1.35)) * mix(0.88, 1.1, n);
         diffuseColor.rgb *= col;
         `,
@@ -307,7 +313,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
   // ---------- Vrais arbres (ez-tree), en instances ----------
   const treeWind: THREE.Material[] = [];
   const placeTrees = (list: Placement[]) => {
-    const kinds = TREES[d.id] ?? TREES.jardin;
+    const kinds = TREES[d.id] ?? TREES.parc;
     const groups = new Map<string, Placement[]>();
     const rnd = mulberry32(seedOf(d.id) ^ 0x7ee5);
     for (const p of list) {
@@ -551,6 +557,9 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
       sun.position.set(fx + sunDir.x * 250, fy + sunDir.y * 250, fz + sunDir.z * 250);
       if (sky) sky.position.copy(camera.position);
       grass.update(camera.position);
+    },
+    addPass(pass) {
+      composer.insertPass(pass, composer.passes.indexOf(bloom));
     },
     render(dt) {
       composer.render(dt);

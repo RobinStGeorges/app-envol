@@ -1,6 +1,7 @@
 // Relief des décors : fonctions pures (testables), utilisées à la fois pour le maillage 3D
 // et pour la collision de l'oiseau avec le sol.
 import { canyonHeight } from './canyon';
+import { parcHeight } from './parc';
 import type { DecorSpec } from '../lib/catalog';
 
 export const WORLD_RADIUS = 320;
@@ -111,6 +112,7 @@ export function heightAt(x: number, z: number, d: Pick<DecorSpec, 'id' | 'hills'
   if (d.id === 'maison') return quartierGround(x, z);
   if (d.id === 'montagne') return montagneHeight(x, z);
   if (d.id === 'canyon') return canyonHeight(x, z);
+  if (d.id === 'parc') return parcHeight(x, z);
   const h = d.hills;
   let y =
     Math.sin(x * 0.013) * Math.cos(z * 0.011) * h +
@@ -119,10 +121,6 @@ export function heightAt(x: number, z: number, d: Pick<DecorSpec, 'id' | 'hills'
   if (d.id === 'mer') {
     // La plage monte vers l'est (x > 0), la mer occupe l'ouest.
     y = y * 0.4 + x * 0.06 + 2;
-  } else if (d.id === 'jardin') {
-    // Un bassin rond un peu au nord du point de départ.
-    const r = Math.hypot(x - 30, z + 70);
-    if (r < 25) y -= (1 - r / 25) * 4 + 1.5;
   }
   return y;
 }

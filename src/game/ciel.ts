@@ -108,8 +108,11 @@ export class SkyClock {
   ) {
     if (fixedNight) this.time = 0.02;
   }
+  /** Heure imposée (missions de nuit ou de jour) ; null = heure normale. */
+  force: number | null = null;
   update(dt: number): SkyState {
-    if (this.fixedNight) this.time = 0.02;
+    if (this.force !== null) this.time = this.force;
+    else if (this.fixedNight) this.time = 0.02;
     else if (this.cycle) this.time = advanceTime(this.time, dt);
     else this.time += (DEFAULT_TIME - this.time) * Math.min(1, dt * 0.5); // retour doux vers la mi-journée
     if (this.weather) {

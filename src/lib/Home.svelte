@@ -3,6 +3,8 @@
   // L'étape 2 (choix de l'oiseau) est dans ChoixOiseau.svelte.
   import { onMount } from 'svelte';
   import { DECORS } from './catalog';
+  import { missionsFor } from '../game/missions';
+  import { loadRecords } from './missions';
   import type { Settings } from './settings';
   import { XBOX } from './controls';
   import { watchPadButtons } from './padMenu';
@@ -60,6 +62,7 @@
       stop();
     };
   });
+  const records = loadRecords();
 </script>
 
 <div class="page">
@@ -90,7 +93,13 @@
             <span class="emoji">{d.emoji}</span>
           {/if}
         </span>
-        <span class="name">{d.name}</span>
+        <span class="name"
+          >{d.name}
+          {#if missionsFor(d.id).length}
+            {@const all = missionsFor(d.id)}
+            <span class="badge" aria-label="Missions réussies">🎯 {all.filter((m) => records[m.id]?.done).length}/{all.length}</span>
+          {/if}
+        </span>
       </button>
     {/each}
   </div>
@@ -170,6 +179,12 @@
   }
   .emoji {
     font-size: 2.6rem;
+  }
+  .badge {
+    float: right;
+    font-weight: 600;
+    font-size: 0.85rem;
+    opacity: 0.8;
   }
   .name {
     display: block;

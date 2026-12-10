@@ -37,7 +37,7 @@ export function thermalsFor(decorId: string, groundAt: (x: number, z: number) =>
       // Au-dessus des premières pentes et des falaises, puissants et hauts.
       add(7, 55, 170, [2.4, 3.6], [14, 24], 95);
       break;
-    case 'jardin':
+    case 'parc':
     case 'foret':
       add(4, 30, 200, [1.8, 2.6], [12, 20], 75);
       break;

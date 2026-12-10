@@ -19,6 +19,7 @@ export type Layer =
   | 'hulotte'
   | 'pic'
   | 'coucou'
+  | 'chien'
   | 'sonnailles';
 
 export interface Recipe {
@@ -45,9 +46,10 @@ export function recipeFor(decorId: string): Recipe {
       return { level: 1.3, layers: { vent: 0.8, buse: 0.7 }, music: { root: 207.7, mode: 'mineur' } }; // sol dièse
     case 'nuit':
       return { level: 3.6, layers: { grillons: 1, hulotte: 0.8, brise: 0.3 }, music: { root: 164.8, mode: 'mineur' } }; // mi
-    case 'jardin':
+    case 'parc':
     default:
-      return { level: 3.6, layers: { oiseaux: 1, brise: 0.5, coucou: 0.35 }, music: { root: 293.7, mode: 'majeur' } }; // ré
+      // Oiseaux, brise, la ville au loin, et des chiens qui aboient de temps en temps.
+      return { level: 3.6, layers: { oiseaux: 1, brise: 0.5, voiture: 0.25, chien: 0.5 }, music: { root: 293.7, mode: 'majeur' } }; // ré
   }
 }
 
@@ -82,7 +84,9 @@ export type Sfx =
   | { kind: 'aile'; size: number; strength: number }
   | { kind: 'patte'; size: number; strength: number; hard: boolean }
   | { kind: 'reception'; size: number; strength: number; hard: boolean }
-  | { kind: 'fil'; size: number; strength: number };
+  | { kind: 'fil'; size: number; strength: number }
+  /** Pic qui tambourine (mission) : `pan` −1 (gauche) … 1 (droite), `strength` selon la distance. */
+  | { kind: 'tambour'; size: number; strength: number; pan: number };
 
 type Ctx = AudioContext;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -567,6 +571,37 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
     later(rand(10, 25), cuckoo);
   }
 
+  // --- Chiens (parc) : deux ou trois « wouf » au loin, de temps en temps (le jour).
+  if (L.chien) {
+    const bark = () => {
+      const t = ctx.currentTime + 0.05;
+      const dest = out(dayK * L.chien! * rand(0.05, 0.1), rand(-0.9, 0.9), 0.7);
+      const pitch = rand(0.75, 1.35); // petit chien aigu ou gros chien grave
+      const n = Math.floor(rand(1, 4));
+      for (let i = 0; i < n; i++) {
+        const t0 = t + i * rand(0.28, 0.45);
+        // « Wouf » : coup de voix (oscillateur en dents de scie qui chute) + souffle filtré en formant.
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(420 * pitch, t0);
+        o.frequency.exponentialRampToValueAtTime(190 * pitch, t0 + 0.14);
+        const f = ctx.createBiquadFilter();
+        f.type = 'bandpass';
+        f.frequency.value = 900 * pitch;
+        f.Q.value = 1.4;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(0.8, t0 + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.17);
+        o.connect(f).connect(g).connect(dest);
+        o.start(t0);
+        o.stop(t0 + 0.2);
+      }
+      later(rand(12, 35), bark);
+    };
+    later(rand(4, 12), bark);
+  }
+
   // --- Sonnailles (montagne) : clochettes de troupeau, très lointaines, irrégulières.
   if (L.sonnailles) {
     const bells = () => {
@@ -703,6 +738,28 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
       g.gain.value = 0;
       const p = ctx.createStereoPanner();
       p.pan.value = rand(-0.08, 0.08);
+      if (e.kind === 'tambour') {
+        // Rafale de petits coups secs sur le bois (≈ 16 par seconde, qui ralentissent).
+        p.pan.value = e.pan;
+        const n = 14;
+        for (let i = 0; i < n; i++) {
+          const t0 = t + i * (0.055 + i * 0.002);
+          const s2 = ctx.createBufferSource();
+          s2.buffer = noise;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = 1100 + Math.random() * 150;
+          bp.Q.value = 6;
+          const g2 = ctx.createGain();
+          g2.gain.setValueAtTime(0.0001, t0);
+          g2.gain.exponentialRampToValueAtTime(0.5 * e.strength * (1 - i / (n * 1.6)), t0 + 0.003);
+          g2.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.04);
+          s2.connect(bp).connect(g2).connect(p);
+          s2.start(t0, Math.random() * 3, 0.05);
+        }
+        p.connect(sfxBus);
+        return;
+      }
       if (e.kind === 'fil') {
         // Fil de soie tiré : « fffit » aigu et bref qui glisse vers le grave.
         const bp = ctx.createBiquadFilter();

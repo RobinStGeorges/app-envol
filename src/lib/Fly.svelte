@@ -15,6 +15,8 @@
   import { cameraFor, startEngine, type Engine } from '../game/engine';
   import type { AudioSettings, CameraSettings, MondeSettings, SpeedSettings } from './settings';
   import { startAmbiance, type Ambiance } from '../game/ambiance';
+  import { canPlay, missionsFor, NEED_LABEL, type MissionStatus } from '../game/missions';
+  import { formatTime, loadRecords, saveRecords, withSuccess } from './missions';
 
   let {
     bird,
@@ -130,6 +132,51 @@
     return c;
   }
 
+  // ---------- Missions ----------
+  const missions = $derived(missionsFor(decor.id));
+  let missionPanel = $state(false);
+  let missionStatus = $state<MissionStatus | null>(null);
+  let missionId = $state<string | null>(null);
+  let records = $state(loadRecords());
+  let success = $state<{ time: number; record: boolean; best?: number; timed: boolean } | null>(null);
+  function openMissions() {
+    missionPanel = true;
+    engine?.pause();
+    ambiance?.setPaused(true);
+  }
+  function closeMissions() {
+    missionPanel = false;
+    if (!paused) {
+      engine?.resume();
+      ambiance?.setPaused(false);
+    }
+  }
+  function launchMission(id: string) {
+    success = null;
+    missionId = id;
+    engine?.startMission(id);
+    paused = false;
+    menu = 'pause';
+    closeMissions();
+  }
+  function stopMission() {
+    engine?.stopMission();
+    missionId = null;
+    missionStatus = null;
+    success = null;
+  }
+  function onMission(s: MissionStatus | null) {
+    missionStatus = s;
+    if (s?.phase === 'reussie' && !success) {
+      const def = missions.find((m) => m.id === s.id);
+      const r = withSuccess(records, s.id, s.time, !!def?.timed);
+      records = r.records;
+      saveRecords(records);
+      success = { time: s.time, record: r.record, best: records[s.id]?.best, timed: !!def?.timed };
+      if (settings.vibrate && coarse) navigator.vibrate?.([30, 60, 30]);
+    }
+  }
+
   function setPaused(p: boolean) {
     paused = p;
     ambiance?.setPaused(p);
@@ -178,6 +225,7 @@
       speed: settings.speed,
       monde: settings.monde,
       onSky: (sk) => ambiance?.setSky(sk.daylight, sk.rain),
+      onMission,
       onSfx: (e) => ambiance?.sfx(e),
       onHum: (l) => ambiance?.setHum(l),
       onFrame: (st, above) => {
@@ -268,8 +316,66 @@
   {:else}
     <div class="hud">
       <button class="round" aria-label="Pause" onclick={() => setPaused(true)}>⏸</button>
+      {#if missions.length}
+        <button class="round" aria-label="Missions" onclick={openMissions}>🎯</button>
+      {/if}
       <span class="pill">{bird.name} · {altText} m</span>
     </div>
+
+    {#if missionStatus && !success && !paused && !missionPanel}
+      <div class="mission" role="status">
+        <div class="mission-row">
+          <strong>🎯 {missionStatus.title}</strong>
+          <button class="mini" aria-label="Arrêter la mission" onclick={stopMission}>✕</button>
+        </div>
+        <span>{missionStatus.progress}</span>
+        {#if missionStatus.message}<span class="mission-msg">{missionStatus.message}</span>{/if}
+      </div>
+    {/if}
+
+    {#if success && missionStatus && !paused && !missionPanel}
+      <div class="overlay">
+        <div class="fc-card stack center menu">
+          <h2>🎉 Mission réussie !</h2>
+          <p><strong>{missionStatus.title}</strong></p>
+          {#if success.timed}
+            <p>Temps : <strong>{formatTime(success.time)}</strong>{success.record ? ' — nouveau record !' : ''}</p>
+            {#if !success.record && success.best}<p class="fc-muted small">Record : {formatTime(success.best)}</p>{/if}
+          {/if}
+          <button class="fc-btn fc-btn-primary fc-btn-block" onclick={() => missionId && launchMission(missionId)}>Rejouer</button>
+          <button class="fc-btn fc-btn-block" onclick={() => (stopMission(), openMissions())}>Autres missions</button>
+          <button class="fc-btn fc-btn-block" onclick={stopMission}>Continuer à voler</button>
+        </div>
+      </div>
+    {/if}
+
+    {#if missionPanel}
+      <div class="overlay">
+        <div class="fc-card stack menu missions">
+          <h2>🎯 Missions · {decor.name}</h2>
+          {#each missions as m (m.id)}
+            {@const ok = canPlay(m, bird)}
+            {@const rec = records[m.id]}
+            <div class="mission-item" class:done={rec?.done}>
+              <div class="mission-row">
+                <strong>{rec?.done ? '✅' : '⬜'} {m.title}</strong>
+                {#if rec?.best}<span class="fc-muted small">record {formatTime(rec.best)}</span>{/if}
+              </div>
+              <p class="small">{m.goal}</p>
+              {#if ok}
+                <button class="fc-btn fc-btn-primary" onclick={() => launchMission(m.id)}>{missionId === m.id ? 'Recommencer' : 'Lancer'}</button>
+              {:else}
+                <p class="fc-muted small">Avec {NEED_LABEL[m.need]} seulement.</p>
+              {/if}
+            </div>
+          {/each}
+          {#if missionId}
+            <button class="fc-btn fc-btn-block" onclick={() => (stopMission(), closeMissions())}>Arrêter la mission en cours</button>
+          {/if}
+          <button class="fc-btn fc-btn-block" onclick={closeMissions}>Fermer</button>
+        </div>
+      </div>
+    {/if}
 
     {#if loading}
       <div class="overlay"><p class="loading">{decor.model ? 'Chargement de la maison…' : realistic ? 'Préparation du décor réaliste…' : bird.climber ? "L'araignée arrive…" : bird.walker ? 'Le chat arrive…' : 'Préparation du vol…'}</p></div>
@@ -335,6 +441,9 @@
             <button class="fc-btn fc-btn-block" onclick={calibrate}>Recalibrer l'inclinaison</button>
             <p class="fc-muted small">Tiens le téléphone comme pour voler tout droit, puis appuie.</p>
           {/if}
+          {#if missions.length}
+            <button class="fc-btn fc-btn-block" onclick={() => ((paused = false), openMissions())}>🎯 Missions ({missions.filter((m) => records[m.id]?.done).length}/{missions.length})</button>
+          {/if}
           <button class="fc-btn fc-btn-block" onclick={() => (menu = 'touches')}>⚙️ Paramètres (vitesse, caméra, son{!coarse || padConnected ? ', touches' : ''})</button>
           <button class="fc-btn fc-btn-block" onclick={leave}>Changer d'oiseau ou de carte</button>
           {#if padConnected}
@@ -360,6 +469,60 @@
     width: 100%;
     height: 100%;
     display: block;
+  }
+  .mission {
+    position: absolute;
+    top: max(0.6rem, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    align-items: center;
+    padding: 0.4rem 0.8rem;
+    border-radius: 14px;
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+    font-size: 0.95rem;
+    max-width: min(90vw, 30rem);
+    text-align: center;
+    pointer-events: auto;
+    z-index: 3;
+  }
+  .mission-row {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+  .mission-msg {
+    color: #ffd34a;
+    font-weight: 600;
+  }
+  .mini {
+    min-width: 32px;
+    min-height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(255, 255, 255, 0.2);
+    color: #fff;
+    font-size: 0.9rem;
+  }
+  .missions {
+    max-height: 85vh;
+    overflow-y: auto;
+    text-align: left;
+  }
+  .mission-item {
+    border-top: 1px solid var(--fc-border);
+    padding: 0.6rem 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+  }
+  .mission-item p {
+    margin: 0;
   }
   .hud {
     position: absolute;

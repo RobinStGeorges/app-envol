@@ -62,6 +62,8 @@ export interface BirdSpec {
   walker?: boolean;
   /** Araignée : grimpe aux murs et au plafond, tire des fils de soie pour se balancer (`wingspan` = envergure des pattes). */
   climber?: boolean;
+  /** Voit dans le noir (chouette) : cône de vision comme une lampe torche la nuit (visionNocturne.ts). */
+  nightVision?: boolean;
 }
 
 export interface DecorSpec {
@@ -102,7 +104,7 @@ export const BIRDS: readonly BirdSpec[] = [
   { id: 'rougegorge', name: 'Rouge-gorge', colors: { back: '#86704f', belly: '#ece6da', wings: '#7a6243', beak: '#2b2b2b', head: '#86704f', face: '#e0662f', throat: '#e0662f', chest: '#e0662f', primaries: '#5e4a33', legs: '#7a5a44' }, wingspan: 0.21, length: 0.14, speed: 4.5, agility: 2.8 },
   { id: 'hirondelle', name: 'Hirondelle', colors: { back: '#1c2b5c', belly: '#f3ece0', wings: '#18213f', beak: '#1a1a1a', head: '#1c2b5c', face: '#1c2b5c', throat: '#a8322a', primaries: '#11172b', tail: '#141d3b', legs: '#2a2a2a' }, wingspan: 0.3, length: 0.19, speed: 9, agility: 3, shape: { wing: 1.15, tail: 1.6, fork: 0.8 } },
   { id: 'pie', name: 'Pie bavarde', colors: { back: '#15171c', belly: '#f6f6f6', wings: '#1f3f6e', beak: '#111111', head: '#15171c', throat: '#15171c', chest: '#15171c', primaries: '#f2f2f2', wingBar: '#f6f6f6', tail: '#1d4a4a', legs: '#151515' }, wingspan: 0.55, length: 0.45, speed: 7, agility: 2.3, shape: { tail: 2.1 } },
-  { id: 'hulotte', name: 'Chouette hulotte', colors: { back: '#7f5f45', belly: '#cfb08c', wings: '#6e5139', beak: '#d8c79a', head: '#7f5f45', face: '#c9ab88', primaries: '#5a4230', wingBar: '#b89a78', legs: '#c9b79a' }, wingspan: 0.95, length: 0.38, speed: 6, agility: 1.9, shape: { head: 1.5, disc: true, hooked: true, tail: 0.8 } },
+  { id: 'hulotte', name: 'Chouette hulotte', colors: { back: '#7f5f45', belly: '#cfb08c', wings: '#6e5139', beak: '#d8c79a', head: '#7f5f45', face: '#c9ab88', primaries: '#5a4230', wingBar: '#b89a78', legs: '#c9b79a' }, wingspan: 0.95, length: 0.38, speed: 6, agility: 1.9, nightVision: true, shape: { head: 1.5, disc: true, hooked: true, tail: 0.8 } },
   { id: 'buse', name: 'Buse variable', colors: { back: '#5f4128', belly: '#eadfca', wings: '#5a3d25', beak: '#3a3a3a', head: '#6b4a2e', chest: '#7a5636', primaries: '#2e2219', tail: '#8a6a4a', legs: '#e3b938' }, wingspan: 1.2, length: 0.54, speed: 10, agility: 1.5, shape: { wing: 1.15, fingers: true, hooked: true } },
   { id: 'gypaete', model: 'gypaete', name: 'Gypaète barbu', colors: { back: '#3a3d42', belly: '#d98a4a', wings: '#2c2f34', beak: '#8f8a80', head: '#ead9b8', face: '#ead9b8', mask: '#111111', chest: '#d98a4a', primaries: '#1e2024', tail: '#2c2f34', legs: '#8a8a88' }, wingspan: 2.7, length: 1.1, speed: 13, agility: 1.1, shape: { wing: 1.35, tail: 1.7, fingers: true, hooked: true } },
   {
@@ -129,7 +131,7 @@ export const BIRDS: readonly BirdSpec[] = [
 
 export const DECORS: readonly DecorSpec[] = [
   { id: 'maison', name: 'La maison', emoji: '🏠', sky: '#a9d6f2', fog: '#d6eaf5', ground: '#6f9150', props: ['#3f7d32', '#5b9b3c', '#4c8a3a'], density: 70, hills: 0, model: 'maison' },
-  { id: 'jardin', name: 'Le jardin', emoji: '🏡', sky: '#9fd3f5', fog: '#cfe8f7', ground: '#6fae4b', props: ['#3f7d32', '#5b9b3c', '#d98ab0'], density: 90, hills: 4, water: '#4a9bc0' },
+  { id: 'parc', name: 'Le parc', emoji: '🌳', sky: '#9fd3f5', fog: '#d4eaf5', ground: '#7dbb4f', props: ['#3f7d32', '#5b9b3c', '#4f8f3a'], density: 0, hills: 2, water: '#4f9ab8' },
   { id: 'foret', name: 'La forêt', emoji: '🌲', sky: '#b5d8e8', fog: '#c7dccf', ground: '#4c7a3a', props: ['#244d2a', '#2f6334', '#3b7a3e'], density: 260, hills: 10 },
   { id: 'montagne', name: 'La montagne', emoji: '⛰️', sky: '#8ec5f0', fog: '#dbe9f4', ground: '#8a9a6a', props: ['#8f8f8f', '#a7a7a0', '#2f5d34'], density: 120, hills: 60 },
   { id: 'mer', name: 'Le bord de mer', emoji: '🌊', sky: '#a6dcf7', fog: '#e3f3fb', ground: '#e8d39a', props: ['#c9b27a', '#7aa860', '#b0aaa0'], density: 50, hills: 6, water: '#3b8fc4' },
