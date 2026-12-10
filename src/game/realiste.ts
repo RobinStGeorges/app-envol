@@ -1,6 +1,7 @@
 // Mode « Réaliste » (PC) : ciel physique, soleil et ombres, matériaux PBR, eau réfléchissante,
 // vrais arbres (ez-tree), herbe animée, nuages, occlusion ambiante et post-traitement.
 // Ce module (et ez-tree, ~4 Mo de textures d'écorce et de feuilles) n'est chargé qu'en mode réaliste.
+import { addStrata } from './canyon';
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -44,6 +45,8 @@ interface Mood {
   grass: { base: string; tip: string; density: number };
   sandBelow?: number;
   snowAbove?: number;
+  /** Désert (canyon) : couleurs du relief prises dans ses sommets (strates), la texture n'apporte que le grain. */
+  desert?: boolean;
 }
 
 const MOODS: Record<string, Mood> = {
@@ -53,6 +56,7 @@ const MOODS: Record<string, Mood> = {
   mer: { elevation: 16, azimuth: 250, turbidity: 4, fog: 0.0022, exposure: 0.8, grass: { base: '#5c6a2c', tip: '#c9c07a', density: 0.45 }, sandBelow: 3.2 },
   nuit: { elevation: 35, azimuth: 140, turbidity: 2, fog: 0.0035, exposure: 1.4, grass: { base: '#0f1f12', tip: '#2f4a2c', density: 0.8 } },
   maison: { elevation: 40, azimuth: 165, turbidity: 2.5, fog: 0.004, exposure: 0.7, grass: { base: '#2f5a1c', tip: '#8fbf4a', density: 1 } },
+  canyon: { elevation: 48, azimuth: 215, turbidity: 3.5, fog: 0.0019, exposure: 0.8, grass: { base: '#3e6a22', tip: '#9fc05a', density: 0.6 }, desert: true },
 };
 
 /** Variantes d'arbres ez-tree par décor, et hauteur réelle visée (m). */
@@ -63,6 +67,7 @@ const TREES: Record<string, { conifer: string[]; leafy: string[] }> = {
   mer: { conifer: ['Pine Small'], leafy: ['Bush 1', 'Bush 2'] },
   nuit: { conifer: ['Pine Medium'], leafy: ['Oak Medium', 'Ash Medium'] },
   maison: { conifer: ['Pine Medium'], leafy: ['Oak Medium', 'Ash Medium', 'Aspen Medium'] },
+  canyon: { conifer: [], leafy: [] }, // cactus et palmiers : construits par canyon.ts
 };
 const TREE_HEIGHT = { conifer: 11, leafy: 9 };
 
@@ -210,7 +215,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
 
   // ---------- Sol : herbe, terre, roche, sable, neige selon la pente et l'altitude ----------
   const groundMat = track(
-    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, metalness: 0 }),
+    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, metalness: 0, vertexColors: !!mood.desert }),
   );
   // La texture d'herbe est sombre et olive (moyenne sRGB 67, 71, 44) : on la recalibre vers la couleur du décor.
   const texAvg = new THREE.Color('#43472c');
@@ -226,6 +231,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
     sh.uniforms.uTint = { value: tint };
     sh.uniforms.uSand = { value: mood.sandBelow ?? -1e9 };
     sh.uniforms.uSnow = { value: mood.snowAbove ?? 1e9 };
+    sh.uniforms.uDesert = { value: mood.desert ? 1 : 0 };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNorm;')
       .replace(
@@ -237,7 +243,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
         '#include <common>',
         `#include <common>
         varying vec3 vWPos; varying vec3 vWNorm;
-        uniform sampler2D tGrass; uniform sampler2D tDirt; uniform vec3 uTint; uniform float uSand; uniform float uSnow;
+        uniform sampler2D tGrass; uniform sampler2D tDirt; uniform vec3 uTint; uniform float uSand; uniform float uSnow; uniform float uDesert;
         float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
           return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }`,
@@ -259,10 +265,13 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
         col = mix(col, sand, 1.0 - smoothstep(uSand - 0.8, uSand + 0.8, vWPos.y));
         float snow = smoothstep(uSnow - 6.0, uSnow + 4.0, vWPos.y + n * 8.0) * (1.0 - smoothstep(0.45, 0.65, slope));
         col = mix(col, vec3(0.93, 0.95, 0.98), snow);
+        // Désert : la couleur vient des sommets (vColor, appliquée ensuite) ; ici seulement le grain de la roche.
+        if (uDesert > 0.5) col = vec3(clamp(dot(dirt, vec3(0.333)) / 0.046, 0.6, 1.35)) * mix(0.88, 1.1, n);
         diffuseColor.rgb *= col;
         `,
       );
   };
+  if (mood.desert) addStrata(groundMat, { normal: 'varying' }); // strates de grès sur les falaises du canyon
   for (const m of world.ground) {
     m.material = groundMat;
     m.receiveShadow = true;

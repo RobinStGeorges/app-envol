@@ -6,6 +6,7 @@ import type { DecorSpec } from '../lib/catalog';
 import type { Colliders } from './colliders';
 import { CEILING, heightAt, mulberry32, seedOf, WORLD_RADIUS } from './terrain';
 import { buildMontagne } from './montagne';
+import { buildCanyon, CANYON } from './canyon';
 import { buildIbex } from './bouquetins';
 import { addDetail } from './detail';
 
@@ -129,8 +130,20 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
   scene.add(hemi, sun);
 
   // Relief : un disque de terrain, en facettes (flatShading) pour le style low-poly.
-  const size = WORLD_RADIUS * 2.6;
-  const seg = opts.props ? (d.id === 'montagne' ? 128 : 96) : 192; // plus fin en mode réaliste (lissé), et pour les reliefs de montagne
+  const canyon = d.id === 'canyon';
+  // Canyon : couloirs de 20 m et falaises en gradins, il faut un maillage fin (≈ 2,6 m, 3,5 m sur téléphone).
+  const size = canyon ? 720 : WORLD_RADIUS * 2.6;
+  const seg = canyon
+    ? opts.props
+      ? opts.mobile
+        ? 210
+        : 280
+      : 300
+    : opts.props
+      ? d.id === 'montagne'
+        ? 128
+        : 96
+      : 192; // plus fin en mode réaliste (lissé), et pour les reliefs de montagne
   const geo = track(new THREE.PlaneGeometry(size, size, seg, seg));
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -153,11 +166,14 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
   }
 
   // Mode réaliste : deux fois plus d'arbres (ils sont dessinés en instances, donc peu coûteux).
-  const placements = decorPlacements(d, opts.props ? 1 : d.id === 'foret' ? 3 : 2);
+  const placements = canyon ? [] : decorPlacements(d, opts.props ? 1 : d.id === 'foret' ? 3 : 2);
   const updaters: ((dt: number, camera?: THREE.Camera) => void)[] = [];
   if (d.id === 'montagne' && opts.props) {
     // Montagne en style standard : relief coloré, forêt, ciel et nuages dédiés (montagne.ts).
     updaters.push(buildMontagne(scene, ground, track, { mobile: !!opts.mobile }).update);
+  } else if (canyon) {
+    // Canyon (les deux modes) : strates colorées, cactus, palmiers de l'oasis ; ciel dédié en style standard.
+    updaters.push(buildCanyon(scene, ground, track, { mobile: !!opts.mobile, realistic: !opts.props }).update);
   } else if (opts.props) buildLowPolyProps(scene, placements, track);
   if (d.id === 'montagne') {
     // Bouquetins (les deux modes graphiques).
@@ -182,16 +198,18 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
 
   return {
     groundAt: (x, z) => Math.max(heightAt(x, z, d), d.water ? 0 : -Infinity),
-    spawn: { x: 0, z: 0, yaw: 0, above: 0 },
+    // Canyon : départ au bord de la mare de l'oasis.
+    spawn: canyon ? { x: 0, z: CANYON.pond + 12, yaw: 0, above: 0 } : { x: 0, z: 0, yaw: 0, above: 0 },
     radius: WORLD_RADIUS,
     centerX: 0,
     centerZ: 0,
-    ceiling: CEILING,
+    ceiling: canyon ? CANYON.ceiling : CEILING,
     colliders: null,
     placements,
     ground: [ground],
     water,
-    noGrass: d.water ? (x, z) => heightAt(x, z, d) < 0.25 : undefined,
+    // Canyon : de l'herbe seulement autour de la mare de l'oasis.
+    noGrass: canyon ? (x, z) => Math.hypot(x, z) > CANYON.grass || heightAt(x, z, d) < 0.25 : d.water ? (x, z) => heightAt(x, z, d) < 0.25 : undefined,
     wet: d.water ? (x, z) => heightAt(x, z, d) < -0.03 : undefined,
     update: updaters.length ? (dt, camera) => updaters.forEach((u) => u(dt, camera)) : undefined,
     dispose: () => {

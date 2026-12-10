@@ -133,6 +133,7 @@ export const DECORS: readonly DecorSpec[] = [
   { id: 'foret', name: 'La forêt', emoji: '🌲', sky: '#b5d8e8', fog: '#c7dccf', ground: '#4c7a3a', props: ['#244d2a', '#2f6334', '#3b7a3e'], density: 260, hills: 10 },
   { id: 'montagne', name: 'La montagne', emoji: '⛰️', sky: '#8ec5f0', fog: '#dbe9f4', ground: '#8a9a6a', props: ['#8f8f8f', '#a7a7a0', '#2f5d34'], density: 120, hills: 60 },
   { id: 'mer', name: 'Le bord de mer', emoji: '🌊', sky: '#a6dcf7', fog: '#e3f3fb', ground: '#e8d39a', props: ['#c9b27a', '#7aa860', '#b0aaa0'], density: 50, hills: 6, water: '#3b8fc4' },
+  { id: 'canyon', name: 'Le grand canyon', emoji: '🏜️', sky: '#8fc3ec', fog: '#f0d7b0', ground: '#c47a46', props: ['#4d7a3a', '#9a4a2c'], density: 0, hills: 0, water: '#3f9aa8' },
   { id: 'nuit', name: 'La nuit étoilée', emoji: '🌙', sky: '#121a3a', fog: '#1b2550', ground: '#1f3a2a', props: ['#16301f', '#22402a', '#3a3a52'], density: 150, hills: 8, night: true },
 ];
 

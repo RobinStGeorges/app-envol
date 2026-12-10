@@ -45,6 +45,10 @@ export function thermalsFor(decorId: string, groundAt: (x: number, z: number) =>
       // Seulement au-dessus de la plage (à l'est), faibles.
       add(2, 30, 160, [1.4, 1.9], [12, 18], 55, (x) => x > 30);
       break;
+    case 'canyon':
+      // Le grès surchauffe : thermiques puissants au-dessus du plateau et des gorges (sous le plafond, plus bas).
+      add(8, 30, 230, [2.6, 3.6], [12, 20], 70);
+      break;
     case 'maison':
       // Un petit ascendant au-dessus des toits chauds du quartier.
       out.push({ x: 12, z: 4, r: 9, strength: 1.1, top: 26 });

@@ -1,5 +1,6 @@
 // Relief des décors : fonctions pures (testables), utilisées à la fois pour le maillage 3D
 // et pour la collision de l'oiseau avec le sol.
+import { canyonHeight } from './canyon';
 import type { DecorSpec } from '../lib/catalog';
 
 export const WORLD_RADIUS = 320;
@@ -109,6 +110,7 @@ export function montagneHeight(x: number, z: number): number {
 export function heightAt(x: number, z: number, d: Pick<DecorSpec, 'id' | 'hills'>): number {
   if (d.id === 'maison') return quartierGround(x, z);
   if (d.id === 'montagne') return montagneHeight(x, z);
+  if (d.id === 'canyon') return canyonHeight(x, z);
   const h = d.hills;
   let y =
     Math.sin(x * 0.013) * Math.cos(z * 0.011) * h +

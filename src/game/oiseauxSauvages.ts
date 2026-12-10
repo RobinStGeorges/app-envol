@@ -57,6 +57,8 @@ export const WILD = {
   cormoran: S('cormoran', 'Grand cormoran', 1.4, ['#141614', '#1e2220', '#121412', '#1c201e', '#d8c060'], 'vol', 12, [1.5, 6], 5),
   canard: S('canard', 'Canard colvert', 0.9, ['#7a6a58', '#a89a88', '#6a5a4a', '#1f6a3a', '#e0c040'], 'groupe', 14, [4, 20], 8),
   hulotte: S('hulotte', 'Chouette hulotte', 0.95, ['#7f5f45', '#cfb08c', '#6e5139', '#7f5f45', '#d8c79a'], 'vol', 6, [4, 14], 4),
+  urubu: S('urubu', 'Urubu à tête rouge', 1.75, ['#2e2620', '#3a3028', '#2a231e', '#b8392e', '#efe6d0'], 'plane', 10, [20, 75], 1.3, 1.45),
+  corbeau: S('corbeau', 'Grand corbeau', 1.2, ['#101014', '#16161a', '#121216', '#101014', '#0b0b0b'], 'vol', 9, [8, 50], 3.5, 1.1),
   chauvesouris: S('chauvesouris', 'Pipistrelle', 0.22, ['#3a2e26', '#4a3c32', '#2a2220', '#3a2e26', '#1a1a1a'], 'zigzag', 6, [2, 10], 10, 0.9),
 } satisfies Record<string, WildSpecies>;
 
@@ -118,6 +120,14 @@ export function presenceFor(decorId: string): Presence[] {
         { sp: W.buse, n: 2, when: 'jour' },
         { sp: W.corneille, n: 1, group: [2, 4], when: 'jour' },
         { sp: W.hulotte, n: 1, when: 'nuit' },
+        { sp: W.chauvesouris, n: 3, when: 'nuit' },
+      ];
+    case 'canyon':
+      return [
+        { sp: W.urubu, n: 3, when: 'jour' },
+        { sp: W.aigle, n: 1, chance: 0.4, when: 'jour' },
+        { sp: W.corbeau, n: 2, when: 'jour' },
+        { sp: W.hirondelleRoche, n: 4, when: 'jour' },
         { sp: W.chauvesouris, n: 3, when: 'nuit' },
       ];
     case 'nuit':

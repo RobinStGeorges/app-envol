@@ -31,6 +31,8 @@ export interface Critter {
   neck?: number;
   /** Part de la hauteur prise par les pattes. */
   legs?: number;
+  /** Reptile : corps plat, pattes écartées sur les côtés, longue queue effilée. */
+  reptile?: boolean;
 }
 
 const C = (c: Critter) => c;
@@ -41,6 +43,7 @@ export const CRITTERS = {
   marmotte: C({ id: 'marmotte', name: 'Marmotte', len: 0.5, height: 0.2, colors: { body: '#8a6a44', belly: '#b89a70', head: '#6a5236', legs: '#4a3a28' }, gait: 'pas', walk: 0.5, run: 3, shy: 10, range: 12, ears: 'rond', tail: 'long', snout: 0.5 }),
   sanglier: C({ id: 'sanglier', name: 'Sanglier', len: 1.3, height: 0.7, colors: { body: '#3a2e26', belly: '#2e2620', head: '#352a22', legs: '#221a16' }, gait: 'pas', walk: 0.7, run: 5, shy: 10, range: 30, ears: 'pointe', tail: 'court', snout: 1.4, legs: 0.38 }),
   herisson: C({ id: 'herisson', name: 'Hérisson', len: 0.24, height: 0.1, colors: { body: '#5a4a3a', belly: '#9a8270', head: '#a08a76', legs: '#3a2e26' }, gait: 'pas', walk: 0.25, run: 0.4, shy: 0, range: 8, ears: 'rond', snout: 0.8, spiky: true }),
+  lezard: C({ id: 'lezard', name: 'Lézard', len: 0.28, height: 0.06, colors: { body: '#8a6a3c', belly: '#d8c08a', head: '#7a5c32', legs: '#6a4e2c' }, gait: 'pas', walk: 0.35, run: 3.2, shy: 4, range: 10, tail: 'long', snout: 0.7, legs: 0.5, reptile: true }),
   chat: C({ id: 'chat', name: 'Chat du quartier', len: 0.46, height: 0.25, colors: { body: '#2a2a2a', belly: '#f2f2f2', head: '#2a2a2a', legs: '#f2f2f2' }, gait: 'pas', walk: 0.6, run: 4, shy: 3, range: 18, ears: 'pointe', tail: 'long', snout: 0.4 }),
 };
 
@@ -64,6 +67,9 @@ export function faunaFor(decorId: string): FaunaPlan {
       return { ground: [{ sp: K.lapin, n: 3 }, { sp: K.renard, n: 1 }], ducks: 6, fish: true, butterflies: 4, fireflies: 0 };
     case 'maison':
       return { ground: [{ sp: K.chat, n: 2 }, { sp: K.herisson, n: 1, when: 'nuit' }, { sp: K.lapin, n: 2 }], ducks: 0, fish: false, butterflies: 12, fireflies: 15 };
+    case 'canyon':
+      // Lézards au soleil (de jour), lièvres du désert ; canards sur la mare de l'oasis, papillons autour.
+      return { ground: [{ sp: K.lezard, n: 10, when: 'jour' }, { sp: K.lapin, n: 3 }, { sp: K.renard, n: 1, when: 'nuit' }], ducks: 4, fish: false, butterflies: 8, fireflies: 12 };
     case 'nuit':
       return { ground: [{ sp: K.renard, n: 2 }, { sp: K.chevreuil, n: 3 }, { sp: K.herisson, n: 3 }, { sp: K.lapin, n: 4 }], ducks: 0, fish: false, butterflies: 0, fireflies: 90 };
     case 'jardin':
@@ -176,7 +182,7 @@ export function makeCritter(sp: Critter, track: <T extends { dispose(): void }>(
   const legH = sp.height * (sp.legs ?? (sp.spiky ? 0.35 : 0.55));
   const bodyR = sp.height - legH;
   body.position.y = legH + bodyR * 0.5;
-  const torso = ell(1, bodyR * (sp.neck ? 0.6 : 0.72), bodyR * (sp.neck ? 0.95 : 0.6), L * 0.5, sp.colors.body, track, mats);
+  const torso = ell(1, bodyR * (sp.neck ? 0.6 : sp.reptile ? 1.1 : 0.72), bodyR * (sp.neck ? 0.95 : sp.reptile ? 0.45 : 0.6), L * (sp.reptile ? 0.32 : 0.5), sp.colors.body, track, mats);
   body.add(torso);
   const belly = ell(1, bodyR * 0.6, bodyR * 0.35, L * 0.4, sp.colors.belly, track, mats);
   belly.position.y = -bodyR * 0.3;
@@ -229,21 +235,23 @@ export function makeCritter(sp: Critter, track: <T extends { dispose(): void }>(
   let tail: THREE.Object3D | null = null;
   if (sp.tail) {
     const tg = new THREE.Group();
-    tg.position.set(0, bodyR * 0.2, L * 0.47);
+    tg.position.set(0, bodyR * (sp.reptile ? 0 : 0.2), L * (sp.reptile ? 0.28 : 0.47));
     const t =
       sp.tail === 'touffe'
         ? ell(1, bodyR * 0.35, bodyR * 0.35, L * 0.35, sp.colors.body, track, mats)
         : sp.tail === 'long'
-          ? ell(1, bodyR * 0.14, bodyR * 0.14, L * 0.4, sp.colors.body, track, mats)
+          ? sp.reptile
+            ? ell(1, bodyR * 0.45, bodyR * 0.3, L * 0.55, sp.colors.body, track, mats)
+            : ell(1, bodyR * 0.14, bodyR * 0.14, L * 0.4, sp.colors.body, track, mats)
           : ell(1, bodyR * 0.25, bodyR * 0.22, L * 0.08, sp.colors.accent ?? sp.colors.body, track, mats);
-    t.position.z = sp.tail === 'court' ? 0 : L * 0.3;
+    t.position.z = sp.tail === 'court' ? 0 : sp.reptile ? L * 0.3 : L * 0.3;
     tg.add(t);
     if (sp.tail === 'touffe' && sp.colors.accent) {
       const tip = ell(1, bodyR * 0.2, bodyR * 0.2, L * 0.08, sp.colors.accent, track, mats);
       tip.position.z = L * 0.62;
       tg.add(tip);
     }
-    tg.rotation.x = sp.tail === 'court' ? 0.6 : -0.35;
+    tg.rotation.x = sp.tail === 'court' ? 0.6 : sp.reptile ? 0.08 : -0.35;
     body.add(tg);
     tail = tg;
   }
@@ -263,6 +271,11 @@ export function makeCritter(sp: Critter, track: <T extends { dispose(): void }>(
       const g = new THREE.Group();
       g.position.set((left ? -1 : 1) * bodyR * (nk ? 0.3 : 0.42), legH, (front ? -1 : 1) * L * 0.32);
       g.add(new THREE.Mesh(legGeo, legMat));
+      if (sp.reptile) {
+        // Pattes écartées sur les côtés, coudes vers l'extérieur.
+        g.position.x = (left ? -1 : 1) * bodyR * 0.9;
+        g.rotation.z = (left ? -1 : 1) * 0.9;
+      }
       root.add(g);
       legs.push({ g, front, left });
     }

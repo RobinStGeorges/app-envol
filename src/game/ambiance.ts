@@ -41,6 +41,8 @@ export function recipeFor(decorId: string): Recipe {
       return { level: 3.6, layers: { oiseaux: 1, brise: 0.35, voiture: 0.7, coucou: 0.3 }, music: { root: 261.6, mode: 'majeur' } }; // do
     case 'foret':
       return { level: 3.6, layers: { feuillage: 0.8, oiseaux: 1, pic: 0.6, coucou: 0.4 }, music: { root: 174.6, mode: 'majeur' } }; // fa
+    case 'canyon':
+      return { level: 1.3, layers: { vent: 0.8, buse: 0.7 }, music: { root: 207.7, mode: 'mineur' } }; // sol dièse
     case 'nuit':
       return { level: 3.6, layers: { grillons: 1, hulotte: 0.8, brise: 0.3 }, music: { root: 164.8, mode: 'mineur' } }; // mi
     case 'jardin':
