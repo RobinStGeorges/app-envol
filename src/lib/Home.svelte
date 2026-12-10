@@ -3,7 +3,7 @@
   // L'étape 2 (choix de l'oiseau) est dans ChoixOiseau.svelte.
   import { onMount } from 'svelte';
   import { DECORS } from './catalog';
-  import { missionsFor } from '../game/missions';
+  import { missionsFor } from './missionList';
   import { loadRecords } from './missions';
   import type { Settings } from './settings';
   import { XBOX } from './controls';

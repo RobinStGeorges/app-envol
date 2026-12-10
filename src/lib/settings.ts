@@ -25,7 +25,12 @@ export interface Settings {
   speed: SpeedSettings;
   /** Monde vivant : cycle jour/nuit, météo changeante, animaux sauvages (oiseaux et autres). */
   monde: MondeSettings;
+  /** Résolution de l'image : haute (écran), moyenne (75 %), basse (50 %) ; basse et moyenne limitent à 60 images/s. */
+  resolution: Resolution;
 }
+
+export type Resolution = 'basse' | 'moyenne' | 'haute';
+export const RESOLUTIONS: Resolution[] = ['basse', 'moyenne', 'haute'];
 
 export interface MondeSettings {
   cycle: boolean;
@@ -75,6 +80,7 @@ export const DEFAULTS: Settings = {
   audio: { music: 0.5, nature: 0.8, effects: 0.7 },
   speed: { cruise: 1, max: 2.2, airmode: false },
   monde: { cycle: true, meteo: true, faune: true },
+  resolution: 'haute',
 };
 
 /** Faut-il activer les graphismes réalistes ? Jamais sur téléphone (trop lourd). */
@@ -107,6 +113,7 @@ export function parseSettings(raw: unknown): Settings {
     audio: parseAudio(o.audio),
     speed: parseSpeed(o.speed),
     monde: parseMonde(o.monde),
+    resolution: RESOLUTIONS.includes(o.resolution as Resolution) ? (o.resolution as Resolution) : DEFAULTS.resolution,
   };
 }
 

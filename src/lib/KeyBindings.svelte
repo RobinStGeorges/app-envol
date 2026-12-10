@@ -5,7 +5,7 @@
   import { ACTION_LABELS, ACTIONS, DEFAULT_BINDINGS, SLOTS, XBOX, assign, type Action, type Bindings } from './controls';
   import { keyLabel, loadKeyboardLayout, padLabel } from './keyLabels';
   import { watchPadButtons } from './padMenu';
-  import { CAMERA_LIMITS, DEFAULTS, SPEED_LIMITS, type AudioSettings, type CameraSettings, type MondeSettings, type SpeedSettings } from './settings';
+  import { CAMERA_LIMITS, DEFAULTS, RESOLUTIONS, SPEED_LIMITS, type AudioSettings, type CameraSettings, type MondeSettings, type Resolution, type SpeedSettings } from './settings';
 
   let {
     bindings,
@@ -24,6 +24,8 @@
     keys = true,
     monde,
     onmonde,
+    resolution,
+    onresolution,
   }: {
     bindings: Bindings;
     padConnected?: boolean;
@@ -44,7 +46,15 @@
     keys?: boolean;
     monde: MondeSettings;
     onmonde: (m: MondeSettings) => void;
+    resolution: Resolution;
+    onresolution: (r: Resolution) => void;
   } = $props();
+  const RES_LABEL: Record<Resolution, string> = { basse: 'Basse', moyenne: 'Moyenne', haute: 'Haute' };
+  const RES_HELP: Record<Resolution, string> = {
+    basse: 'Image moins fine, 60 images/s au plus : la batterie dure le plus longtemps.',
+    moyenne: 'Bon compromis : image un peu moins fine, 60 images/s au plus.',
+    haute: 'Image la plus fine (pleine résolution de l’écran), sans limite d’images par seconde.',
+  };
 
   const kmh = (ms: number) => Math.round(ms * 3.6);
   const fovNow = $derived(Math.round(Math.min(110, Math.max(30, baseFov + camera.fov))));
@@ -186,6 +196,16 @@
       <input type="range" min="0" max="1" step="0.05" value={audio.effects}
         oninput={(e) => onaudio({ ...audio, effects: +e.currentTarget.value })} />
     </label>
+  </section>
+
+  <section class="camera stack" aria-label="Image">
+    <h3>Image</h3>
+    <div class="seg" role="radiogroup" aria-label="Résolution">
+      {#each RESOLUTIONS as r (r)}
+        <button class="fc-btn" class:on={resolution === r} role="radio" aria-checked={resolution === r} onclick={() => onresolution(r)}>{RES_LABEL[r]}</button>
+      {/each}
+    </div>
+    <p class="fc-muted small">{RES_HELP[resolution]}</p>
   </section>
 
   <section class="camera stack" aria-label="Monde">
@@ -422,6 +442,18 @@
   }
   .actions > * {
     flex: 1;
+  }
+  .seg {
+    display: flex;
+    gap: 0.4rem;
+  }
+  .seg .fc-btn {
+    flex: 1;
+  }
+  .seg .on {
+    background: var(--fc-primary);
+    color: var(--fc-primary-text);
+    border-color: var(--fc-primary);
   }
   .check {
     display: flex;

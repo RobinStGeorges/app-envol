@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32, valueNoise } from './terrain';
 import { reefLayout, RockField, type ReefLayout, type ReefSpot } from './recifs';
+import { addCaustics } from './caustiques';
 
 export interface SeaWorld {
   level: number;
@@ -114,6 +115,28 @@ export function seabedPlacements(w: SeaWorld, factor = 1, seed = 0x5eab, field?:
     }
   }
   return out;
+}
+
+/**
+ * Entrée d'un récif : un point d'eau libre (assez de fond, hors des blocs) à 16-26 m du centre, du côté
+ * de `from` de préférence. Là où l'on revient après un pincement de crabe. Pur.
+ */
+export function reefEntrance(w: SeaWorld, reef: { x: number; z: number }, from: { x: number; z: number }, field?: RockField): { x: number; y: number; z: number; yaw: number } | null {
+  const a0 = Math.atan2(from.z - reef.z, from.x - reef.x);
+  for (const dist of [18, 22, 26, 16])
+    for (let k = 0; k < 12; k++) {
+      const a = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.35;
+      const x = reef.x + Math.cos(a) * dist;
+      const z = reef.z + Math.sin(a) * dist;
+      if (!w.wet(x, z)) continue;
+      const depth = w.level - w.seabed(x, z);
+      if (depth < 2) continue;
+      const y = Math.max(w.seabed(x, z) + 1.2, w.level - Math.min(1.5, depth / 2));
+      if (field?.hit(x, y, z, 0.6)) continue;
+      // Tourné vers le récif (avant = -Z : cap = atan2(-dx, -dz)).
+      return { x, y, z, yaw: Math.atan2(-(reef.x - x), -(reef.z - z)) };
+    }
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -412,9 +435,33 @@ export function buildSeabed(scene: THREE.Scene, w: SeaWorld, track: <T extends {
     ['tubes', tubesGeometry],
     ['rocher', rocherGeometry],
   ];
+  // Tout est rangé par cases de 40 m : chaque case est un dessin à part, que Three.js ne dessine pas hors champ,
+  // et que l'on cache au-delà de ce que laisse voir l'eau (brouillard). Sinon les ~4 000 blocs des récifs
+  // seraient dessinés en permanence, même depuis la plage.
+  const CELL = 40;
+  const chunks: { mesh: THREE.Object3D; x: number; z: number; r: number }[] = [];
+  const byCell = <T extends { x: number; z: number }>(items: T[]) => {
+    const m = new Map<string, T[]>();
+    for (const it of items) {
+      const k = `${Math.floor(it.x / CELL)},${Math.floor(it.z / CELL)}`;
+      const l = m.get(k);
+      if (l) l.push(it);
+      else m.set(k, [it]);
+    }
+    return [...m.values()];
+  };
+  const addChunk = (inst: THREE.InstancedMesh, pad: number) => {
+    inst.computeBoundingSphere();
+    const bs = inst.boundingSphere!;
+    bs.radius += pad; // les algues ondulent hors de leur boîte
+    scene.add(inst);
+    groups.push(inst);
+    chunks.push({ mesh: inst, x: bs.center.x, z: bs.center.z, r: bs.radius });
+  };
   for (const [kind, make] of kinds) {
-    const list = props.filter((p) => p.kind === kind);
-    if (!list.length) continue;
+    const all = props.filter((p) => p.kind === kind);
+    if (!all.length) continue;
+    const geo = track(make());
     const mat = track(new THREE.MeshLambertMaterial({ vertexColors: true, side: kind === 'algue' || kind === 'eventail' || kind === 'tubes' ? THREE.DoubleSide : THREE.FrontSide }));
     if (kind === 'algue' || kind === 'eventail') {
       // Ondulation dans le courant (dans le shader : rien à recalculer côté processeur).
@@ -431,44 +478,47 @@ export function buildSeabed(scene: THREE.Scene, w: SeaWorld, track: <T extends {
             transformed.z += cos(uTime * 0.8 + ph * 1.3 + position.y * 1.7) * 0.1 * k;`,
           );
       };
+      mat.customProgramCacheKey = () => 'courant';
     }
-    const inst = new THREE.InstancedMesh(track(make()), mat, list.length);
-    list.forEach((p, i) => {
-      dummy.position.set(p.x, p.y - 0.05, p.z);
-      dummy.rotation.set(0, p.rot, 0);
-      // Les algues : échelle verticale = leur hauteur.
-      if (kind === 'algue') dummy.scale.set(1, p.s, 1);
-      else dummy.scale.setScalar(p.s);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
-      inst.setColorAt(i, tint.set(p.color));
-    });
-    inst.instanceMatrix.needsUpdate = true;
-    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-    inst.computeBoundingSphere();
-    inst.frustumCulled = false; // les algues ondulent hors de leur boîte englobante
-    inst.userData.noWeb = kind === 'algue';
-    scene.add(inst);
-    groups.push(inst);
+    addCaustics(mat);
+    for (const list of byCell(all)) {
+      const inst = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach((p, i) => {
+        dummy.position.set(p.x, p.y - 0.05, p.z);
+        dummy.rotation.set(0, p.rot, 0);
+        // Les algues : échelle verticale = leur hauteur.
+        if (kind === 'algue') dummy.scale.set(1, p.s, 1);
+        else dummy.scale.setScalar(p.s);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+        inst.setColorAt(i, tint.set(p.color));
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      inst.userData.noWeb = kind === 'algue';
+      addChunk(inst, kind === 'algue' ? 1 : 0.2);
+    }
   }
 
-  // --- Blocs des récifs (une seule géométrie, instanciée, teinte par bloc).
+  // --- Blocs des récifs (une seule géométrie, instanciée par case, teinte par bloc).
   if (field.rocks.length) {
     const ROCK = ['#8c7466', '#7a6a74', '#9a8574', '#6f6a60', '#a38a80', '#86707a'];
-    const rockMesh = new THREE.InstancedMesh(track(blocGeometry(opts.mobile ? 1 : 2)), track(new THREE.MeshLambertMaterial({ vertexColors: true })), field.rocks.length);
-    field.rocks.forEach((k, i) => {
-      dummy.position.set(k.x, k.y, k.z);
-      dummy.rotation.set(0, k.tint * 13, 0); // seulement autour de la verticale : le dessus reste clair
-      dummy.scale.set(k.r * 1.05, k.r * 0.95, k.r * 1.05);
-      dummy.updateMatrix();
-      rockMesh.setMatrixAt(i, dummy.matrix);
-      rockMesh.setColorAt(i, tint.set(ROCK[Math.floor(k.tint * ROCK.length)]));
-    });
-    rockMesh.instanceMatrix.needsUpdate = true;
-    if (rockMesh.instanceColor) rockMesh.instanceColor.needsUpdate = true;
-    rockMesh.computeBoundingSphere();
-    scene.add(rockMesh);
-    groups.push(rockMesh);
+    const rockGeo = track(blocGeometry(opts.mobile ? 1 : 2));
+    const rockMat = addCaustics(track(new THREE.MeshLambertMaterial({ vertexColors: true })));
+    for (const list of byCell(field.rocks)) {
+      const rockMesh = new THREE.InstancedMesh(rockGeo, rockMat, list.length);
+      list.forEach((k, i) => {
+        dummy.position.set(k.x, k.y, k.z);
+        dummy.rotation.set(0, k.tint * 13, 0); // seulement autour de la verticale : le dessus reste clair
+        dummy.scale.set(k.r * 1.05, k.r * 0.95, k.r * 1.05);
+        dummy.updateMatrix();
+        rockMesh.setMatrixAt(i, dummy.matrix);
+        rockMesh.setColorAt(i, tint.set(ROCK[Math.floor(k.tint * ROCK.length)]));
+      });
+      rockMesh.instanceMatrix.needsUpdate = true;
+      if (rockMesh.instanceColor) rockMesh.instanceColor.needsUpdate = true;
+      addChunk(rockMesh, 0);
+    }
   }
 
   // --- Bancs de poissons : chaque banc suit un centre qui tourne lentement ; chaque poisson a sa place
@@ -491,6 +541,7 @@ export function buildSeabed(scene: THREE.Scene, w: SeaWorld, track: <T extends {
       speed: (0.12 + rnd() * 0.12) * (rnd() < 0.5 ? -1 : 1),
       a: rnd() * Math.PI * 2,
       size: 0.12 + rnd() * 0.14,
+      hidden: false,
       fish: Array.from({ length: perSchool }, () => ({ ox: (rnd() - 0.5) * 3, oy: (rnd() - 0.5) * 1.2, oz: (rnd() - 0.5) * 3, ph: rnd() * 6.28, push: new THREE.Vector3() })),
     };
   });
@@ -567,9 +618,23 @@ export function buildSeabed(scene: THREE.Scene, w: SeaWorld, track: <T extends {
       t += dt;
       time.value = t;
       const playerUnder = player.y < w.level;
-      // Bancs.
+      // Ce que laisse voir l'eau : ~50 m dessous (brouillard), un peu plus depuis la surface ; rien de haut.
+      const range = cameraUnderwater ? 50 : player.y < 20 ? 60 : 0;
+      for (const c of chunks) c.mesh.visible = range > 0 && Math.hypot(c.x - player.x, c.z - player.z) < range + c.r;
+      // Bancs (les lointains ne sont ni calculés ni dessinés).
       let k = 0;
       for (const s of schools) {
+        if (range === 0 || Math.hypot(s.cx - player.x, s.cz - player.z) > range + s.rad + 6) {
+          if (!s.hidden) {
+            dummy.scale.setScalar(0);
+            dummy.updateMatrix();
+            for (let i = 0; i < s.fish.length; i++) fishInst.setMatrixAt(k + i, dummy.matrix);
+            s.hidden = true;
+          }
+          k += s.fish.length;
+          continue;
+        }
+        s.hidden = false;
         s.a += s.speed * dt * (6 / s.rad);
         const cx = s.cx + Math.cos(s.a) * s.rad;
         const cz = s.cz + Math.sin(s.a) * s.rad;
@@ -601,6 +666,9 @@ export function buildSeabed(scene: THREE.Scene, w: SeaWorld, track: <T extends {
       // Crabes.
       let pinched = false;
       for (const c of crabs) {
+        const dc = Math.hypot(c.s.x - player.x, c.s.z - player.z);
+        c.g.visible = range > 0 && dc < Math.min(range, 45);
+        if (dc > 80) continue; // loin de tout regard : il attend
         const floor = w.seabed(c.s.x, c.s.z);
         c.s = stepCrab(c.s, dt, crnd, ok, playerUnder ? player : null, floor);
         const y = w.seabed(c.s.x, c.s.z);

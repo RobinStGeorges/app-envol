@@ -2,6 +2,10 @@
 // Tout est à l'échelle réelle (mètres) : une mésange de 19 cm d'envergure voit le monde « en grand ».
 import { assetUrl } from '../lib/assets';
 import * as THREE from 'three';
+import { windTime } from './vent';
+import { waterTime } from './eau';
+import { addCaustics, caustics } from './caustiques';
+import { buildRays } from './rayons';
 import type { BirdSpec, DecorSpec } from '../lib/catalog';
 import type { Controls } from '../lib/controls';
 import { buildBird, type BirdModel } from './bird';
@@ -15,7 +19,7 @@ import { sfxStep } from './bruitages';
 import { MISSIONS, type MissionStatus, type MissionTracker } from './missions';
 import { buildSpider, type SpiderModel, type V3 } from './araignee';
 import { buildFish } from './poisson';
-import { buildSeabed } from './fondsMarins';
+import { buildSeabed, reefEntrance } from './fondsMarins';
 import { buildVisionLights, createVisionPass, nightVisionLevel } from './visionNocturne';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -40,6 +44,8 @@ export interface EngineOptions {
   speed?: { cruise: number; max: number; airmode?: boolean };
   /** Monde vivant : heure qui passe, météo, animaux sauvages. */
   monde?: { cycle: boolean; meteo: boolean; faune: boolean };
+  /** Résolution de l'image (et limite à 60 images/s en basse et moyenne). */
+  resolution?: Resolution;
   /** Bruitages de l'animal joué (battements d'ailes, pas) et bourdonnement du colibri (0..1, chaque image). */
   onSfx?: (e: Sfx) => void;
   onHum?: (level: number) => void;
@@ -65,10 +71,23 @@ export interface Engine {
   setSpeed(v: { cruise: number; max: number; airmode?: boolean }): void;
   /** Active ou coupe l'heure qui passe et la météo (effet immédiat ; les animaux, à la partie suivante). */
   setMonde(m: { cycle: boolean; meteo: boolean; faune: boolean }): void;
+  /** Résolution de l'image : effet immédiat. */
+  setResolution(r: Resolution): void;
   /** Lance une mission (missions.ts) ; son avancement arrive par `onMission`. */
   startMission(id: string): void;
   stopMission(): void;
   dispose(): void;
+}
+
+export type Resolution = 'basse' | 'moyenne' | 'haute';
+
+/**
+ * Finesse de l'image (pixels de rendu par pixel CSS) : haute = l'écran (plafonné à 2), moyenne = 75 %,
+ * basse = 50 % (jamais sous 0,5). Pure, testée.
+ */
+export function pixelRatioFor(r: Resolution, devicePixelRatio: number): number {
+  const full = Math.min(Math.max(devicePixelRatio || 1, 1), 2);
+  return Math.max(0.5, full * (r === 'haute' ? 1 : r === 'moyenne' ? 0.75 : 0.5));
 }
 
 /** Réglages de caméra et de collision qui dépendent de la taille de l'oiseau (fonction pure, testée). */
@@ -101,7 +120,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   }
 
   const renderer = new THREE.WebGLRenderer({ canvas: o.canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  let resolution: Resolution = o.resolution ?? 'haute';
+  renderer.setPixelRatio(pixelRatioFor(resolution, window.devicePixelRatio));
 
   // Chat : caméra cadrée sur un animal bas et compact (comme un oiseau de ~20 cm), collisions à sa vraie taille.
   const climber = !!o.bird.climber;
@@ -110,12 +130,17 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       { back: 0.12, up: 0.04, fov: 74, near: 0.006, radius: 0.009, spawnAbove: 0 }
     : o.bird.walker
       ? { ...cameraFor(o.bird.wingspan * 0.4), radius: cameraFor(o.bird.wingspan).radius, up: 0.2 }
-      : cameraFor(o.bird.wingspan);
+      : o.bird.swimmer === 'poisson'
+        ? // Poisson : cadré sur sa longueur (ses nageoires sont minuscules), vu un peu de haut pour voir ses couleurs.
+          { ...cameraFor((o.bird.length ?? 0.16) * 0.75), radius: cameraFor(o.bird.wingspan).radius }
+        : cameraFor(o.bird.wingspan);
+  // Le poisson est regardé de plus haut (sinon on ne voit que sa queue).
+  const extraHeight = o.bird.swimmer === 'poisson' ? 14 : 0;
   const cam = { ...base };
   const applyCamera = (c: { fov: number; distance: number; height?: number } = { fov: 0, distance: 1 }) => {
     // Distance le long du dos de l'oiseau, hauteur réglée par un angle (degrés) au-dessus de son dos.
     const d = base.back * c.distance;
-    const a = ((c.height ?? 12) * Math.PI) / 180;
+    const a = (((c.height ?? 12) + extraHeight) * Math.PI) / 180;
     cam.back = d * Math.cos(a);
     cam.up = d * Math.sin(a) + base.up * 0.25; // un peu au-dessus de l'axe même à 0°, pour voir par-dessus l'oiseau
     cam.fov = Math.min(110, Math.max(30, base.fov + c.fov));
@@ -169,6 +194,9 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     });
   }
 
+  // Caustiques sur le fond des cartes avec de l'eau (sable du lac, de la mer, de la mare de l'oasis).
+  if (world.wet) for (const g of world.ground) for (const m of Array.isArray(g.material) ? g.material : [g.material]) addCaustics(m);
+
   const groundAt = world.groundAt;
   const colliders = world.colliders;
 
@@ -215,12 +243,18 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     o.decor.id === 'mer' && world.wet && world.seabed
       ? buildSeabed(scene, { level: 0, seabed: world.seabed, wet: world.wet, radius: world.radius, spawn: world.spawn }, track, { mobile })
       : null;
+  // Sous l'eau : rayons de lumière depuis la surface (cartes avec de l'eau).
+  const rays = world.wet ? track(buildRays(scene, 0, mobile ? 7 : 11)) : null;
   let underwaterCam = false;
+  let checkpoint: FlightState | null = null;
+  let checkpointReef: { x: number; z: number } | null = null;
+  let reefTick = 0;
   const UW = { color: new THREE.Color('#1d6f84'), deep: new THREE.Color('#0a2c42'), tmp: new THREE.Color() };
   let savedBackground: THREE.Scene['background'] = null;
   let mission: MissionTracker | null = null;
   let missionDone = false;
   let missionKey = '';
+  const arrowV = new THREE.Vector3();
   // Chouette : vision nocturne (passe d'image centrée sur le regard). En mode réaliste elle s'ajoute à la
   // chaîne existante ; en style standard, petite chaîne dédiée, utilisée seulement quand il fait nuit.
   const vision = o.bird.nightVision ? createVisionPass() : null;
@@ -442,6 +476,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   let last = performance.now();
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
+    // Basse et moyenne : 60 images/s au plus (écrans à 90-120 Hz des téléphones : moitié moins de calcul, batterie).
+    if (resolution !== 'haute' && now - last < 1000 / 60 - 2) return;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     if (!paused) {
@@ -486,7 +522,11 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       placeCamera(dt);
       world.update?.(dt, camera);
       // Heure et météo : la carte de nuit garde ses lumières (seule la météo y joue).
+      windTime.value += dt;
+      waterTime.value += dt;
       sky = clock.update(dt);
+      caustics.uCausticTime.value += dt;
+      caustics.uCausticStrength.value = (night ? 0.1 : 0.45 * Math.max(0, sky.daylight)) * (1 - 0.6 * sky.overcast);
       const shown: SkyState = night ? { ...sky, daylight: 1, warmth: 0, fixedSun: true } : { ...sky, fixedSun: !clock.cycle };
       skyFx.update(shown, camera, dt);
       fx?.setSky(night ? sky : shown);
@@ -503,13 +543,25 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       fauna?.update(dt, camera, sky, state);
       // Plongeon / sortie de l'eau : « plouf ».
       if ((prev.mode === 'swim') !== (state.mode === 'swim') && o.bird.swimmer === 'plongeur') o.onSfx?.({ kind: 'plouf', size: o.bird.wingspan, strength: Math.min(1, 0.4 + state.speed / 8) });
-      // Crabes : un pincement renvoie au point de départ.
+      // Crabes : un pincement renvoie à l'entrée du dernier récif visité (ou au départ si on n'en a visité aucun).
       if (sea) {
+        reefTick -= dt;
+        if (reefTick <= 0 && state.mode === 'swim') {
+          reefTick = 0.5;
+          const r = sea.reefs.find((q) => Math.hypot(q.x - state.x, q.z - state.z) < 24);
+          if (r && r !== checkpointReef) {
+            const e = reefEntrance({ level: 0, seabed: world.seabed!, wet: world.wet!, radius: world.radius }, r, startState, sea.field);
+            if (e) {
+              checkpointReef = r;
+              checkpoint = { ...startState, ...e, pitch: 0, roll: 0, speed: params.cruise * 0.3, vy: 0, mode: 'swim', grounded: false };
+            }
+          }
+        }
         const { pinched } = sea.update(dt, state, underwaterCam);
         if (pinched) {
-          state = { ...startState };
+          state = { ...(checkpoint ?? startState) };
           placeCamera(0, true);
-          o.onNotice?.('🦀 Pincé par un crabe ! Retour au point de départ.');
+          o.onNotice?.(checkpoint ? '🦀 Pincé par un crabe ! Retour à l’entrée du récif.' : '🦀 Pincé par un crabe ! Retour au point de départ.');
         }
       }
       // Sous l'eau : brouillard bleu-vert qui s'assombrit avec la profondeur, ciel caché, son étouffé.
@@ -534,11 +586,22 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
         }
         scene.background = col;
       }
+      rays?.update(dt, camera, under, night ? 0.15 : Math.max(0, sky.daylight) * (1 - 0.5 * sky.overcast));
       if (mission && !missionDone) {
         const st = mission.update({ state, prev, dt, flapping: c.flap || (!!c.hover && !o.bird.canHover), camera });
         if (st.phase === 'reussie') missionDone = true;
+        // Indice : direction de la cible par rapport à la caméra (flèche à l'écran).
+        if (st.target) {
+          camera.getWorldDirection(arrowV);
+          const fl = Math.hypot(arrowV.x, arrowV.z) || 1;
+          const dx = st.target[0] - camera.position.x;
+          const dz = st.target[2] - camera.position.z;
+          const dl = Math.hypot(dx, dz) || 1;
+          const fx = arrowV.x / fl, fz = arrowV.z / fl;
+          st.arrow = { angle: Math.atan2(fx * (dz / dl) - fz * (dx / dl), fx * (dx / dl) + fz * (dz / dl)), dist: Math.hypot(st.target[0] - state.x, st.target[1] - state.y, st.target[2] - state.z) };
+        }
         // On ne prévient l'écran que si quelque chose de visible a changé (texte, message, dixième de seconde).
-        const key = `${st.progress}|${st.message ?? ''}|${st.phase}|${Math.floor(st.time * 10)}`;
+        const key = `${st.progress}|${st.message ?? ''}|${st.phase}|${Math.floor(st.time * 10)}|${st.arrow ? Math.round(st.arrow.angle * 16) + ':' + Math.round(st.arrow.dist) : ''}`;
         if (key !== missionKey) {
           missionKey = key;
           o.onMission?.(st);
@@ -574,6 +637,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     (window as unknown as { __envolCam?: unknown }).__envolCam = () => ({ cam: camera.position.toArray(), fov: camera.fov, back: cam.back });
     (window as unknown as { __envolScene?: unknown }).__envolScene = scene;
     (window as unknown as { __envolSky?: unknown }).__envolSky = clock;
+    (window as unknown as { __envolInfo?: unknown }).__envolInfo = () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, progs: renderer.info.programs?.length, pr: renderer.getPixelRatio() });
     (window as unknown as { __envolSea?: unknown }).__envolSea = sea;
     (window as unknown as { __envolLiving?: unknown }).__envolLiving = { get wild() { return wild; }, get fauna() { return fauna; }, thermals, groundAt, spiderSurface, webcast };
     (window as unknown as { __envolBird?: unknown }).__envolBird = bird.root;
@@ -610,6 +674,15 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       params.cruise = o.bird.speed * v.cruise;
       params.maxFactor = v.max;
       params.airmode = !!v.airmode;
+    },
+    setResolution(r) {
+      if (r === resolution) return;
+      resolution = r;
+      const pr = pixelRatioFor(r, window.devicePixelRatio);
+      renderer.setPixelRatio(pr);
+      fx?.setPixelRatio(pr);
+      visionChain?.setPixelRatio(pr);
+      resize();
     },
     setMonde(m) {
       clock.cycle = m.cycle;

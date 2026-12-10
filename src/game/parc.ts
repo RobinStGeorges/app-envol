@@ -6,6 +6,7 @@
 //   - des chiens qui courent sur les pelouses (ils jouent, ils ne fuient pas).
 // Fonctions pures (testées) : `parcHeight`, `onPath`, `inLake`, `parcPlacements`, `PARC`.
 import * as THREE from 'three';
+import { addWind } from './vent';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mulberry32, valueNoise } from './terrain';
 
@@ -424,6 +425,11 @@ export function buildParc(
     if (!list.length) continue;
     const g = track(make());
     const mat = track(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    // Feuillages au vent (le tronc, en bas, ne bouge pas).
+    if (kind === 'arbre') addWind(mat, { base: 3, top: 8, amp: 0.35 });
+    else if (kind === 'sapin') addWind(mat, { base: 1.5, top: 9, amp: 0.25 });
+    else if (kind === 'saule') addWind(mat, { base: 2, top: 9, amp: 0.45 });
+    else if (kind === 'buisson') addWind(mat, { base: 0, top: 1.5, amp: 0.06 });
     const inst = new THREE.InstancedMesh(g, mat, list.length);
     list.forEach((p, i) => {
       dummy.position.set(p.x, p.y - 0.05, p.z);

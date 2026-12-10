@@ -1,7 +1,9 @@
 <script lang="ts">
   // Écran de vol : plein écran, canvas 3D, commandes tactiles, pause.
   import { onMount } from 'svelte';
-  import type { BirdSpec, DecorSpec } from './catalog';
+  import { birdById, type BirdSpec, type DecorSpec } from './catalog';
+  import { apercu } from './gridNav';
+  import { unlockedBirds } from './missionList';
   import type { Settings } from './settings';
   import { XBOX, keyHas, padHas, type Bindings, type Controls } from './controls';
   import KeyBindings from './KeyBindings.svelte';
@@ -13,7 +15,7 @@
   import type { FlightMode } from '../game/flight';
   import { isPhone } from './device';
   import { cameraFor, startEngine, type Engine } from '../game/engine';
-  import type { AudioSettings, CameraSettings, MondeSettings, SpeedSettings } from './settings';
+  import type { AudioSettings, CameraSettings, MondeSettings, Resolution, SpeedSettings } from './settings';
   import { startAmbiance, type Ambiance } from '../game/ambiance';
   import { canPlay, missionsFor, NEED_LABEL, type MissionStatus } from '../game/missions';
   import { formatTime, loadRecords, saveRecords, withSuccess } from './missions';
@@ -30,6 +32,7 @@
     onaudio,
     onmonde,
     onspeed,
+    onresolution,
   }: {
     bird: BirdSpec;
     decor: DecorSpec;
@@ -43,6 +46,7 @@
     onaudio?: (a: AudioSettings) => void;
     onmonde?: (m: MondeSettings) => void;
     onspeed?: (v: SpeedSettings) => void;
+    onresolution?: (r: Resolution) => void;
   } = $props();
   // svelte-ignore state_referenced_locally
   const baseFov = cameraFor(bird.wingspan).fov;
@@ -70,7 +74,27 @@
     const k = settings.bindings.keys[a][0];
     return k ? keyLabel(k) : '—';
   };
+  // Aide à l'écran : seulement la première partie avec chaque animal (puis « Revoir l'aide » dans la pause).
+  const AIDE_KEY = 'envol:aide-vue';
+  const aideVue = (): string[] => {
+    try {
+      const v = JSON.parse(localStorage.getItem(AIDE_KEY) ?? '[]');
+      return Array.isArray(v) ? v : [];
+    } catch {
+      return [];
+    }
+  };
+  // svelte-ignore state_referenced_locally
+  let showHelp = $state(!aideVue().includes(bird.id));
+  function revoirAide() {
+    showHelp = true;
+    walkHint = true;
+    diveFrames = 0;
+    setTimeout(() => (walkHint = false), 9000);
+    setPaused(false);
+  }
   const hint = $derived.by(() => {
+    if (!showHelp) return '';
     if ((bird.swimmer === 'poisson' && walkHint) || (bird.swimmer === 'plongeur' && mode === 'swim' && diveFrames < 600)) {
       const touch = coarse && !padConnected;
       if (bird.swimmer === 'poisson')
@@ -156,7 +180,7 @@
   let missionStatus = $state<MissionStatus | null>(null);
   let missionId = $state<string | null>(null);
   let records = $state(loadRecords());
-  let success = $state<{ time: number; record: boolean; best?: number; timed: boolean } | null>(null);
+  let success = $state<{ time: number; record: boolean; best?: number; timed: boolean; unlocked?: string } | null>(null);
   function openMissions() {
     missionPanel = true;
     engine?.pause();
@@ -187,10 +211,13 @@
     missionStatus = s;
     if (s?.phase === 'reussie' && !success) {
       const def = missions.find((m) => m.id === s.id);
+      const before = unlockedBirds(records);
       const r = withSuccess(records, s.id, s.time, !!def?.timed);
       records = r.records;
       saveRecords(records);
-      success = { time: s.time, record: r.record, best: records[s.id]?.best, timed: !!def?.timed };
+      // Progression : cette mission débloque-t-elle un nouvel animal ?
+      const fresh = def?.unlocks && !before.has(def.unlocks) && unlockedBirds(records).has(def.unlocks) ? def.unlocks : undefined;
+      success = { time: s.time, record: r.record, best: records[s.id]?.best, timed: !!def?.timed, unlocked: fresh };
       if (settings.vibrate && coarse) navigator.vibrate?.([30, 60, 30]);
     }
   }
@@ -218,6 +245,9 @@
   $effect(() => {
     engine?.setMonde(settings.monde);
   });
+  $effect(() => {
+    engine?.setResolution(settings.resolution);
+  });
 
   // Ambiance sonore de la carte (synthétisée, aucun fichier) : démarre avec la partie (geste « choisir l'animal »).
   let ambiance: Ambiance | null = null;
@@ -227,6 +257,12 @@
 
   onMount(() => {
     let alive = true;
+    try {
+      const vus = aideVue();
+      if (!vus.includes(bird.id)) localStorage.setItem(AIDE_KEY, JSON.stringify([...vus, bird.id]));
+    } catch {
+      // Stockage indisponible : l'aide reviendra la prochaine fois, pas grave.
+    }
     try {
       ambiance = startAmbiance(decor.id, settings.audio);
     } catch (e) {
@@ -242,6 +278,7 @@
       camera: settings.camera,
       speed: settings.speed,
       monde: settings.monde,
+      resolution: settings.resolution,
       onSky: (sk) => ambiance?.setSky(sk.daylight, sk.rain),
       onMission,
       onSfx: (e) => ambiance?.sfx(e),
@@ -255,7 +292,8 @@
         ambiance?.setUnderwater(on);
       },
       onFrame: (st, above) => {
-        altitude = above;
+        // L'affichage ne change qu'au dixième de mètre : pas de mise à jour de l'écran à chaque image.
+        if (Math.round(above * 10) !== Math.round(altitude * 10)) altitude = above;
         if (st.mode === 'swim' && diveFrames < 600) diveFrames++;
         if (st.mode !== mode) mode = st.mode;
         if (!!st.anchor !== swinging) swinging = !!st.anchor && !st.grounded;
@@ -361,11 +399,29 @@
       </div>
     {/if}
 
+    {#if missionStatus?.arrow && !success && !paused && !missionPanel}
+      <div class="indice" role="status" aria-label="Indice : direction de la cible, à {Math.round(missionStatus.arrow.dist)} mètres">
+        <svg viewBox="0 0 40 40" width="44" height="44" aria-hidden="true" style:transform="rotate({missionStatus.arrow.angle}rad)">
+          <circle cx="20" cy="20" r="19" fill="rgba(0,0,0,0.45)" />
+          <path d="M20 6 L30 26 L20 21 L10 26 Z" fill="#ffd34a" stroke="#fff" stroke-width="1.5" stroke-linejoin="round" />
+        </svg>
+        <span>Indice · {Math.round(missionStatus.arrow.dist)} m</span>
+      </div>
+    {/if}
+
     {#if success && missionStatus && !paused && !missionPanel}
       <div class="overlay">
         <div class="fc-card stack center menu">
           <h2>🎉 Mission réussie !</h2>
           <p><strong>{missionStatus.title}</strong></p>
+          {#if success.unlocked}
+            {@const nb = birdById(success.unlocked)}
+            <div class="unlock">
+              <img src={apercu('oiseau', nb.id)} alt="" width="120" height="90" />
+              <p>🔓 Nouvel animal débloqué : <strong>{nb.name}</strong> !</p>
+              <p class="fc-muted small">Choisis-le au prochain départ (« Changer d'oiseau ou de carte »).</p>
+            </div>
+          {/if}
           {#if success.timed}
             <p>Temps : <strong>{formatTime(success.time)}</strong>{success.record ? ' — nouveau record !' : ''}</p>
             {#if !success.record && success.best}<p class="fc-muted small">Record : {formatTime(success.best)}</p>{/if}
@@ -431,7 +487,7 @@
       </div>
     {/if}
 
-    {#if (hint || toast) && !paused && !loading}
+    {#if (hint || toast) && !paused && !loading && !missionPanel && !success}
       <p class="mode-hint" role="status">{toast || hint}</p>
     {/if}
 
@@ -458,6 +514,8 @@
           keys={!coarse || padConnected}
           monde={settings.monde}
           onmonde={(m) => onmonde?.(m)}
+          resolution={settings.resolution}
+          onresolution={(r) => onresolution?.(r)}
         />
       </div>
     {:else if paused}
@@ -472,6 +530,7 @@
           {#if missions.length}
             <button class="fc-btn fc-btn-block" onclick={() => ((paused = false), openMissions())}>🎯 Missions ({missions.filter((m) => records[m.id]?.done).length}/{missions.length})</button>
           {/if}
+          <button class="fc-btn fc-btn-block" onclick={revoirAide}>❓ Revoir l'aide des commandes</button>
           <button class="fc-btn fc-btn-block" onclick={() => (menu = 'touches')}>⚙️ Paramètres (vitesse, caméra, son{!coarse || padConnected ? ', touches' : ''})</button>
           <button class="fc-btn fc-btn-block" onclick={leave}>Changer d'oiseau ou de carte</button>
           {#if padConnected}
@@ -506,23 +565,52 @@
     mix-blend-mode: multiply;
   }
   .mission {
+    /* En haut à droite : ne recouvre plus le nom de l'animal et l'altitude (en haut à gauche). */
     position: absolute;
     top: max(0.6rem, env(safe-area-inset-top));
-    left: 50%;
-    transform: translateX(-50%);
+    right: max(0.6rem, env(safe-area-inset-right));
     display: flex;
     flex-direction: column;
     gap: 0.15rem;
-    align-items: center;
+    align-items: flex-end;
     padding: 0.4rem 0.8rem;
     border-radius: 14px;
     background: rgba(0, 0, 0, 0.55);
     color: #fff;
     font-size: 0.95rem;
-    max-width: min(90vw, 30rem);
-    text-align: center;
+    max-width: min(46vw, 24rem);
+    text-align: right;
     pointer-events: auto;
     z-index: 3;
+  }
+  .unlock {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.6rem;
+    border-radius: var(--fc-radius);
+    background: color-mix(in srgb, var(--fc-primary) 14%, transparent);
+  }
+  .unlock p {
+    margin: 0;
+  }
+  .indice {
+    position: absolute;
+    top: calc(max(0.6rem, env(safe-area-inset-top)) + 3.6rem);
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.15rem;
+    color: #fff;
+    font-size: 0.85rem;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+    pointer-events: none;
+  }
+  .indice svg {
+    transition: transform 0.15s linear;
   }
   .mission-row {
     display: flex;
@@ -577,6 +665,10 @@
     background: rgba(0, 0, 0, 0.35);
   }
   .pill {
+    max-width: 42vw;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     padding: 0.35rem 0.8rem;
     color: #fff;
     background: rgba(0, 0, 0, 0.35);

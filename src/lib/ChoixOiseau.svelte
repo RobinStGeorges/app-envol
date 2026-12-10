@@ -8,13 +8,27 @@
   import { useRealistic } from './settings';
   import { isPhone } from './device';
   import { apercu, gridMove, gridMoveKey } from './gridNav';
+  import { loadRecords } from './missions';
+  import { unlockedBirds, unlockMission } from './missionList';
 
   let {
     settings,
     onchange,
     onback,
     onfly,
-  }: { settings: Settings; onchange: (s: Settings) => void; onback: () => void; onfly: () => void } = $props();
+    allUnlocked = false,
+  }: { settings: Settings; onchange: (s: Settings) => void; onback: () => void; onfly: () => void; allUnlocked?: boolean } = $props();
+
+  // Progression : on commence avec la mésange et le chat ; les autres se débloquent par les missions.
+  const unlocked = unlockedBirds(loadRecords());
+  // svelte-ignore state_referenced_locally
+  const locked = (b: (typeof BIRDS)[number]) => !allUnlocked && !unlocked.has(b.id);
+  const lockText = (b: (typeof BIRDS)[number]) => {
+    const m = unlockMission(b.id);
+    return m ? `🔒 Mission « ${m.title} » (${decorById(m.decor).name})` : '🔒';
+  };
+  // svelte-ignore state_referenced_locally
+  const nUnlocked = allUnlocked ? BIRDS.length : BIRDS.filter((b) => unlocked.has(b.id)).length;
 
   let padConnected = $state(false);
   let broken = $state<Record<string, boolean>>({});
@@ -38,7 +52,7 @@
   const unavailable = (b: (typeof BIRDS)[number]) => b.swimmer === 'poisson' && !decor.water;
 
   async function choose(i: number) {
-    if (unavailable(BIRDS[i])) return;
+    if (unavailable(BIRDS[i]) || locked(BIRDS[i])) return;
     set({ bird: BIRDS[i].id });
     // Plein écran + paysage sur téléphone (Android ; ignoré ailleurs). Doit partir d'un geste.
     if (coarse) {
@@ -85,7 +99,7 @@
 
   <div class="title">
     <h1>Choisis ton animal</h1>
-    <p class="fc-muted">Touche un animal pour partir</p>
+    <p class="fc-muted">Touche un animal pour partir · {nUnlocked}/{BIRDS.length} animaux débloqués</p>
   </div>
 
   {#if !phone}
@@ -105,8 +119,9 @@
         class="card"
         class:cursor={padConnected && cursor === i}
         aria-current={settings.bird === b.id}
-        disabled={unavailable(b)}
-        aria-label={b.climber ? `${b.name}, grimpe aux murs et se balance au bout de son fil. Partir` : b.walker ? `${b.name}, marche, court et saute. Partir` : `${b.name}, envergure ${envergure(b.wingspan)}. Décoller`}
+        class:locked={locked(b)}
+        disabled={unavailable(b) || locked(b)}
+        aria-label={locked(b) ? `${b.name}, à débloquer : ${lockText(b)}` : b.climber ? `${b.name}, grimpe aux murs et se balance au bout de son fil. Partir` : b.walker ? `${b.name}, marche, court et saute. Partir` : `${b.name}, envergure ${envergure(b.wingspan)}. Décoller`}
         onclick={() => choose(i)}
         onfocus={() => (cursor = i)}
       >
@@ -119,7 +134,9 @@
         </span>
         <span class="name">{b.name}</span>
         <span class="meta fc-muted"
-          >{unavailable(b)
+          >{locked(b)
+            ? lockText(b)
+            : unavailable(b)
             ? 'il faut une carte avec de l’eau'
             : b.swimmer === 'poisson'
               ? 'nage sous l’eau'
@@ -140,6 +157,23 @@
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 0.7rem;
+  }
+  .card.locked .preview img {
+    filter: grayscale(1) brightness(0.6);
+  }
+  .card.locked .preview {
+    position: relative;
+  }
+  .card.locked .preview::after {
+    content: '🔒';
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 2rem;
+  }
+  .card.locked:disabled {
+    opacity: 0.85;
   }
   .card:disabled {
     opacity: 0.45;

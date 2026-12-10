@@ -5,6 +5,7 @@
 //   - `stepCritter` (pur, testé) : marche / pause / fuite d'un animal au sol ;
 //   - `buildFauna` : modèles et animation.
 import * as THREE from 'three';
+import { mergeStatic, rigRefs } from './fusion';
 import { mulberry32 } from './terrain';
 import { PARC } from './parc';
 
@@ -398,6 +399,7 @@ export function buildFauna(
       if (!dry(x, z)) continue;
       animals.push({ x, z, yaw: rnd() * 6.28, mode: 'pause', timer: rnd() * 4, tx: x, tz: z, hx: home.x, hz: home.z, speed: 0, phase: rnd() * 6 });
       const rig = makeCritter(sp, track, mats);
+      mergeStatic(rig.root, track, rigRefs(rig)); // pièces fixes fusionnées : moins de dessins
       scene.add(rig.root);
       rigs.push(rig);
       when.push(w);
@@ -408,6 +410,7 @@ export function buildFauna(
   for (const h of plan.hidden ?? []) {
     animals.push({ x: h.x, z: h.z, yaw: rnd() * 6.28, mode: 'pause', timer: 2, tx: h.x, tz: h.z, hx: h.x, hz: h.z, speed: 0, phase: 0 });
     const rig = makeCritter(h.sp, track, mats);
+    mergeStatic(rig.root, track, rigRefs(rig));
     scene.add(rig.root);
     rigs.push(rig);
     when.push(undefined);

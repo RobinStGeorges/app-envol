@@ -7,4 +7,5 @@ import { initTheme } from 'famille-core';
 import Game from './lib/Game.svelte';
 
 initTheme();
-mount(Game, { target: document.getElementById('app')! });
+// Tous les animaux d'office (pour tester) ; ajouter ?progression à l'adresse pour jouer avec les déblocages.
+mount(Game, { target: document.getElementById('app')!, props: { allUnlocked: !location.search.includes('progression') } });

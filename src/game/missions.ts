@@ -9,8 +9,9 @@ import type { Placement } from './world';
 import { CANYON, canyonMaze } from './canyon';
 import { PARC, inLake, lakeEdge } from './parc';
 import { mulberry32 } from './terrain';
+import { MISSION_INFO, type MissionInfo } from '../lib/missionList';
+export { canPlay, NEED_LABEL, type MissionNeed } from '../lib/missionList';
 
-export type MissionNeed = 'tous' | 'oiseau' | 'chat' | 'chouette' | 'nageur';
 
 export interface MissionStatus {
   id: string;
@@ -22,6 +23,10 @@ export interface MissionStatus {
   phase: 'en cours' | 'reussie';
   /** Message bref (« Trop haut ! On recommence. », un indice…). */
   message?: string;
+  /** Indice : position de la cible, donnée seulement après un moment sans progrès (flèche à l'écran). */
+  target?: V3;
+  /** Rempli par le moteur à partir de `target` : direction (rad, 0 = devant, positif = à droite) et distance (m). */
+  arrow?: { angle: number; dist: number };
 }
 
 export interface MissionWorld {
@@ -74,42 +79,9 @@ export interface MissionTracker {
   dispose(): void;
 }
 
-export interface MissionDef {
-  id: string;
-  decor: string;
-  title: string;
-  /** Ce qu'il faut faire, en une ou deux phrases. */
-  goal: string;
-  need: MissionNeed;
-  /** Chronométrée : le meilleur temps est gardé. */
-  timed?: boolean;
+export interface MissionDef extends MissionInfo {
   create(w: MissionWorld, c: MissionControl): MissionTracker;
 }
-
-/** La mission est-elle jouable avec cet animal ? (pure) */
-export function canPlay(def: Pick<MissionDef, 'need'>, bird: { id: string; walker?: boolean; swimmer?: string }): boolean {
-  switch (def.need) {
-    case 'tous':
-      // Le poisson ne sort pas de l'eau : seulement les missions où il peut aller.
-      return bird.swimmer !== 'poisson';
-    case 'oiseau':
-      return !bird.walker && bird.swimmer !== 'poisson';
-    case 'chat':
-      return bird.id === 'chat';
-    case 'chouette':
-      return bird.id === 'hulotte';
-    case 'nageur':
-      return !!bird.swimmer;
-  }
-}
-
-export const NEED_LABEL: Record<MissionNeed, string> = {
-  tous: 'tous les animaux',
-  oiseau: 'un oiseau',
-  chat: 'le chat',
-  chouette: 'la chouette',
-  nageur: 'un animal qui nage (poisson rouge, cincle)',
-};
 
 // ---------------------------------------------------------------------------------------------
 // Logique pure (testée)
@@ -420,9 +392,19 @@ function base(w: MissionWorld) {
   let time = 0;
   let message = '';
   let messageT = 0;
+  let lastProgress = 0;
+  let target: V3 | undefined;
   return {
     track,
     add,
+    /** Un pas vers le but (objet trouvé…) : l'indice repart de zéro. */
+    progressed() {
+      lastProgress = time;
+    },
+    /** Cible la plus utile ; montrée en flèche seulement après `after` secondes sans progrès. */
+    aim(t: V3 | null | undefined, after = 20) {
+      target = t && time - lastProgress > after ? t : undefined;
+    },
     tick(dt: number) {
       time += dt;
       if (messageT > 0) messageT -= dt;
@@ -438,7 +420,7 @@ function base(w: MissionWorld) {
       time = 0;
     },
     status(id: string, title: string, progress: string, done = false): MissionStatus {
-      return { id, title, progress, time, phase: done ? 'reussie' : 'en cours', message: messageT > 0 ? message : undefined };
+      return { id, title, progress, time, phase: done ? 'reussie' : 'en cours', message: messageT > 0 ? message : undefined, target: done ? undefined : target };
     },
     dispose() {
       for (const o of objects) w.scene.remove(o);
@@ -482,14 +464,17 @@ function findMission(
           list.forEach((q, i) => {
             if (found.has(i) || Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) > near) return;
             found.add(i);
+            b.progressed();
             b.say(`${label} : ${found.size} !`, 1.5);
           });
+          b.aim(nearestOf(list.filter((_, i) => !found.has(i)), p));
           return b.status(id, title, `${label} : ${Math.min(found.size, total)}/${total}`, found.size >= total);
         }
         fixed.forEach((q, i) => {
           if (found.has(i)) return;
           if (Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) < near) {
             found.add(i);
+            b.progressed();
             if (markers[i]) markers[i]!.visible = false;
             b.say(`${label} trouvé : ${found.size}/${fixed.length}`, 1.8);
           }
@@ -506,11 +491,26 @@ function findMission(
             b.say(`Indice : le plus proche est à ${Math.round(d)} m`, 3);
           }
         }
+        b.aim(nearestOf(fixed.filter((_, i) => !found.has(i)), p));
         return b.status(id, title, `${label} : ${found.size}/${fixed.length}`, found.size >= fixed.length);
       },
       dispose: b.dispose,
     };
   };
+}
+
+/** Le point le plus proche de `p` (à plat), ou null. */
+function nearestOf(list: V3[], p: V3): V3 | null {
+  let best: V3 | null = null;
+  let bd = Infinity;
+  for (const q of list) {
+    const d = Math.hypot(q[0] - p[0], q[2] - p[2]);
+    if (d < bd) {
+      bd = d;
+      best = q;
+    }
+  }
+  return best;
 }
 
 /** Mission « suivre » : rester à moins de `near` m d'une cible mobile pendant `secs` s. */
@@ -595,14 +595,10 @@ function courseMission(
 
 const treesOf = (w: MissionWorld) => w.placements.filter((p) => p.kind !== 'rock');
 
-export const MISSIONS: MissionDef[] = [
+const CREATORS: Pick<MissionDef, 'id' | 'create'>[] = [
   // ----- La maison
   {
     id: 'maison-nids',
-    decor: 'maison',
-    title: 'Les 5 nids cachés',
-    goal: 'Cinq nids sont cachés autour de la maison et chez les voisins (cheminées, avant-toit, grenier, fond du jardin). Approche-toi de chacun.',
-    need: 'oiseau',
     create: findMission(
       'maison-nids',
       'Les 5 nids cachés',
@@ -620,10 +616,6 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'maison-grenier',
-    decor: 'maison',
-    title: 'Du jardin au grenier',
-    goal: 'Le chat part du jardin : entre dans la maison par le rez-de-chaussée, puis monte jusqu’au grenier en passant par l’intérieur.',
-    need: 'chat',
     create(w) {
       const b = base(w);
       const inside = (s: FlightState) => s.x > 0 && s.x < 10.6 && s.z > 0 && s.z < 9.6;
@@ -647,19 +639,10 @@ export const MISSIONS: MissionDef[] = [
   // ----- Le parc
   {
     id: 'parc-cerf',
-    decor: 'parc',
-    title: 'Le cerf caché',
-    goal: 'Un cerf se cache quelque part dans le parc. Trouve-le (approche-toi à moins de 10 m). Il s’enfuit si tu arrives trop vite…',
-    need: 'tous',
     create: findMission('parc-cerf', 'Le cerf caché', 'Cerf', () => [[0, 0, 0]], 10, { moving: (w) => w.animals('cerf').map((a) => [a.x, a.y + 0.8, a.z] as V3) }),
   },
   {
     id: 'parc-lac',
-    decor: 'parc',
-    title: 'Le tour du lac en rase-mottes',
-    goal: 'Fais un tour complet du lac en restant à moins de 3 m du sol ou de l’eau, sans toucher l’eau.',
-    need: 'oiseau',
-    timed: true,
     create(w) {
       const b = base(w);
       let turned = 0;
@@ -689,10 +672,6 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'parc-chien',
-    decor: 'parc',
-    title: 'Suivre un chien',
-    goal: 'Suis un des chiens qui jouent sur les pelouses pendant 15 secondes, à moins de 12 m.',
-    need: 'tous',
     create: followMission(
       'parc-chien',
       'Suivre un chien',
@@ -705,11 +684,6 @@ export const MISSIONS: MissionDef[] = [
   // ----- La forêt
   {
     id: 'foret-slalom',
-    decor: 'foret',
-    title: 'Slalom entre les arbres',
-    goal: 'Passe dans les 10 anneaux, dans l’ordre (le suivant est doré), le plus vite possible.',
-    need: 'oiseau',
-    timed: true,
     create: courseMission(
       'foret-slalom',
       'Slalom entre les arbres',
@@ -720,10 +694,6 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'foret-pic',
-    decor: 'foret',
-    title: 'Où est le pic ?',
-    goal: 'Un pic tambourine sur un tronc quelque part. Guide-toi au son (à gauche, à droite, plus fort quand tu t’approches) et pose-toi près de lui.',
-    need: 'tous',
     create(w, ctl) {
       const b = base(w);
       const rnd = mulberry32(Date.now() & 0xffff);
@@ -759,6 +729,7 @@ export const MISSIONS: MissionDef[] = [
             if (beak) beak.position.z = -0.06 - Math.max(0, Math.sin(b.time * 40)) * 0.01 * (drumT > 2 ? 1 : 0);
             if (d < 3.5) done = true;
           }
+          b.aim(p, 45); // l'oreille d'abord ; la flèche seulement si on tourne en rond
           return b.status('foret-pic', 'Où est le pic ?', done ? 'Trouvé !' : d < 25 ? 'Tout près…' : d < 60 ? 'On se rapproche' : 'Écoute bien…', done);
         },
         dispose: b.dispose,
@@ -767,11 +738,6 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'foret-traversee',
-    decor: 'foret',
-    title: 'Sous les branches',
-    goal: 'De la lisière jusqu’au cœur de la forêt (la colonne de lumière), sans jamais monter au-dessus des arbres (6 m).',
-    need: 'oiseau',
-    timed: true,
     create: courseMission('foret-traversee', 'Sous les branches', (w) => [{ c: [0, w.groundAt(0, 0), 0], n: [0, 0, 1], r: 12, zone: true }], {
       start: (w) => ({ x: Math.sin(w.spawn.yaw) * 250, z: Math.cos(w.spawn.yaw) * 250, yaw: w.spawn.yaw, above: 3, speed: 1 }),
       forbid: (s, w) => (s.y - w.groundAt(s.x, s.z) > 6 ? 'Au-dessus des arbres ! On recommence.' : null),
@@ -779,10 +745,6 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'foret-sangliers',
-    decor: 'foret',
-    title: 'Les sangliers de la nuit',
-    goal: 'Il fait nuit : grâce à sa vision nocturne, la chouette doit repérer 3 sangliers (à moins de 15 m).',
-    need: 'chouette',
     create(w, ctl) {
       ctl.forceTime(0.02);
       const inner = findMission('foret-sangliers', 'Les sangliers de la nuit', 'Sangliers', () => [[0, 0, 0], [0, 0, 0], [0, 0, 0]], 15, {
@@ -794,11 +756,6 @@ export const MISSIONS: MissionDef[] = [
   // ----- La montagne
   {
     id: 'montagne-thermiques',
-    decor: 'montagne',
-    title: 'Le sommet sans un battement',
-    goal: 'Monte jusqu’au plus haut sommet sans battre des ailes : seulement en planant et dans les courants d’air chaud.',
-    need: 'oiseau',
-    timed: true,
     create(w, ctl) {
       const b = base(w);
       const top = findSummit(w.groundAt, 300);
@@ -827,10 +784,6 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'montagne-bouquetins',
-    decor: 'montagne',
-    title: 'Les trois hardes',
-    goal: 'Survole les trois hardes de bouquetins, à moins de 30 m au-dessus d’elles.',
-    need: 'oiseau',
     create(w) {
       const b = base(w);
       const seen = new Set<number>();
@@ -843,9 +796,11 @@ export const MISSIONS: MissionDef[] = [
             if (seen.has(i)) return;
             if (Math.hypot(s.x - h.x, s.z - h.z) < 30 && s.y - w.groundAt(h.x, h.z) < 30) {
               seen.add(i);
+              b.progressed();
               b.say(`Harde ${seen.size} survolée !`, 1.8);
             }
           });
+          b.aim(nearestOf(herds.filter((_, i) => !seen.has(i)).map((h) => [h.x, w.groundAt(h.x, h.z) + 2, h.z] as V3), posOf(s)), 25);
           return b.status('montagne-bouquetins', 'Les trois hardes', `Hardes : ${seen.size}/${herds.length || 3}`, herds.length > 0 && seen.size >= herds.length);
         },
         dispose: b.dispose,
@@ -854,11 +809,6 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'montagne-plongeon',
-    decor: 'montagne',
-    title: 'Le grand plongeon',
-    goal: 'Du plus haut sommet jusqu’au fond de la vallée (moins de 8 m du sol), en moins de 20 secondes.',
-    need: 'oiseau',
-    timed: true,
     create(w, ctl) {
       const b = base(w);
       const top = findSummit(w.groundAt, 300);
@@ -886,10 +836,6 @@ export const MISSIONS: MissionDef[] = [
   // ----- Le bord de mer
   {
     id: 'mer-peche',
-    decor: 'mer',
-    title: 'La pêche',
-    goal: 'Des poissons sautent hors de l’eau : pique sur l’un d’eux au moment du saut et attrape-le.',
-    need: 'oiseau',
     create(w, ctl) {
       const b = base(w);
       ctl.boostFish(true);
@@ -910,10 +856,6 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'mer-perles',
-    decor: 'mer',
-    title: 'Les perles des crabes',
-    goal: 'Au fond des récifs, des huîtres perlières sont gardées par des crabes. Récolte 3 perles : approche quand l’huître est ouverte… sans te faire pincer !',
-    need: 'nageur',
     create(w) {
       const b = base(w);
       const N = 3;
@@ -949,6 +891,7 @@ export const MISSIONS: MissionDef[] = [
                 o.taken = true;
                 o.pearl.visible = o.halo.visible = false;
                 got++;
+                b.progressed();
                 b.say(got < N ? `Une perle ! Encore ${N - got}.` : 'Les 3 perles ! 🦪');
               } else if (closedHint <= 0) {
                 b.say('L’huître est fermée… attends qu’elle s’ouvre.');
@@ -957,6 +900,7 @@ export const MISSIONS: MissionDef[] = [
             }
           }
           closedHint -= f.dt;
+          b.aim(nearestOf(oysters.filter((o) => !o.taken).map((o) => [o.p.x, o.p.y + 0.2, o.p.z] as V3), posOf(s)), 25);
           const done = got >= N;
           const where = Number.isFinite(nearest) ? ` · la plus proche à ${Math.round(nearest)} m` : '';
           return b.status('mer-perles', 'Les perles des crabes', done ? `3 perles en ${fmt(b.time)} s !` : `Perles : ${got}/${N}${where}`, done);
@@ -964,15 +908,10 @@ export const MISSIONS: MissionDef[] = [
         dispose: () => (removeGuards?.(), b.dispose()),
       };
     },
-    timed: true,
   },
   // ----- Le grand canyon
   {
     id: 'canyon-sortie',
-    decor: 'canyon',
-    title: 'La sortie du labyrinthe',
-    goal: 'Une arche cachée au bord du canyon marque la sortie. Trouve-la par les gorges, sans survoler les murs.',
-    need: 'tous',
     create(w, ctl) {
       const b = base(w);
       const exit = canyonExit();
@@ -992,19 +931,15 @@ export const MISSIONS: MissionDef[] = [
             b.say('Pas au-dessus des murs ! Retour à l’oasis.');
           }
           if (!done && Math.hypot(s.x - exit.x, s.z - exit.z) < 9) done = true;
+          b.aim([exit.x, g, exit.z], 75);
           return b.status('canyon-sortie', 'La sortie du labyrinthe', done ? `Sorti en ${fmt(b.time)} s !` : `${fmt(b.time)} s`, done);
         },
         dispose: b.dispose,
       };
     },
-    timed: true,
   },
   {
     id: 'canyon-lezards',
-    decor: 'canyon',
-    title: 'Les lézards au soleil',
-    goal: 'Trouve 3 lézards qui se chauffent au soleil (approche-toi à moins de 4 m).',
-    need: 'tous',
     create(w, ctl) {
       ctl.forceTime(0.45);
       const inner = findMission('canyon-lezards', 'Les lézards au soleil', 'Lézards', () => [[0, 0, 0], [0, 0, 0], [0, 0, 0]], 4, {
@@ -1015,11 +950,6 @@ export const MISSIONS: MissionDef[] = [
   },
   {
     id: 'canyon-course',
-    decor: 'canyon',
-    title: 'Le tour de l’oasis',
-    goal: 'Course : passe par les 4 portes au nord, à l’est, au sud et à l’ouest de l’oasis, par les gorges, puis reviens à l’oasis.',
-    need: 'tous',
-    timed: true,
     create: courseMission(
       'canyon-course',
       'Le tour de l’oasis',
@@ -1043,20 +973,12 @@ export const MISSIONS: MissionDef[] = [
   // ----- La nuit étoilée
   {
     id: 'nuit-herissons',
-    decor: 'nuit',
-    title: 'Les hérissons',
-    goal: 'Avec sa vision nocturne, la chouette doit retrouver 5 hérissons (à moins de 6 m).',
-    need: 'chouette',
     create: findMission('nuit-herissons', 'Les hérissons', 'Hérissons', () => [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], 6, {
       moving: (w) => w.animals('herisson').map((a) => [a.x, a.y, a.z] as V3),
     }),
   },
   {
     id: 'nuit-chauvesouris',
-    decor: 'nuit',
-    title: 'Suivre une chauve-souris',
-    goal: 'Suis une chauve-souris pendant 15 secondes, à moins de 10 m. Elles volent en zigzag…',
-    need: 'oiseau',
     create: followMission(
       'nuit-chauvesouris',
       'Suivre une chauve-souris',
@@ -1067,5 +989,12 @@ export const MISSIONS: MissionDef[] = [
     ),
   },
 ];
+
+/** Les missions complètes : leur fiche (lib/missionList.ts) et leur code. */
+export const MISSIONS: MissionDef[] = MISSION_INFO.map((info) => {
+  const c = CREATORS.find((x) => x.id === info.id);
+  if (!c) throw new Error(`Mission sans code : ${info.id}`);
+  return { ...info, create: c.create };
+});
 
 export const missionsFor = (decorId: string) => MISSIONS.filter((m) => m.decor === decorId);

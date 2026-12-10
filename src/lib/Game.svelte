@@ -6,6 +6,13 @@
   import { loadSettings, saveSettings, type Settings } from './settings';
   import Home from './Home.svelte';
   import ChoixOiseau from './ChoixOiseau.svelte';
+  import { loadRecords } from './missions';
+  import { unlockedBirds } from './missionList';
+
+  // `allUnlocked` : bac à sable de dev (tous les animaux, sans progression).
+  let { allUnlocked = false }: { allUnlocked?: boolean } = $props();
+  // Un animal pas encore débloqué (réglage ancien, lien direct) : on part avec la mésange.
+  const playable = (id: string) => (allUnlocked || unlockedBirds(loadRecords()).has(id) ? id : 'mesange');
   // La 3D (Three.js, ~700 Ko) n'est chargée qu'au décollage : l'accueil s'ouvre vite sur téléphone.
   const loadFly = () => import('./Fly.svelte');
 
@@ -37,7 +44,7 @@
       <p class="center fc-muted loading">Préparation du vol…</p>
     {:then { default: Fly }}
     <Fly
-      bird={birdById(settings.bird)}
+      bird={birdById(playable(settings.bird))}
       decor={decorById(settings.decor)}
       {settings}
       onexit={() => go('oiseau')}
@@ -48,6 +55,7 @@
       onaudio={(a) => update({ ...settings, audio: a })}
       onspeed={(v) => update({ ...settings, speed: v })}
       onmonde={(m) => update({ ...settings, monde: m })}
+      onresolution={(r) => update({ ...settings, resolution: r })}
     />
     {:catch}
       <div class="page"><p class="fc-error">Le jeu n'a pas pu se charger. Vérifie la connexion puis réessaie.</p>
@@ -56,7 +64,7 @@
   {/key}
 {:else}
   {#if route === 'oiseau'}
-    <ChoixOiseau {settings} onchange={update} onback={() => go('accueil')} onfly={() => go('vol')} />
+    <ChoixOiseau {settings} {allUnlocked} onchange={update} onback={() => go('accueil')} onfly={() => go('vol')} />
   {:else}
     <Home {settings} onchange={update} onnext={() => go('oiseau')} />
   {/if}

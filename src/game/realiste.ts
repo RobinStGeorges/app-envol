@@ -34,6 +34,8 @@ export interface RealisticFx {
   /** Ajoute une passe d'image (vision nocturne…) avant le halo et la sortie. */
   addPass(pass: import('three/examples/jsm/postprocessing/Pass.js').Pass): void;
   resize(w: number, h: number): void;
+  /** Finesse de l'image (pixels de rendu par pixel CSS). */
+  setPixelRatio(pr: number): void;
   /** Caméra sous l'eau : ciel et nuages cachés (on voit la surface d'en dessous). */
   setUnderwater(on: boolean): void;
   dispose(): void;
@@ -573,6 +575,9 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
       sun.position.set(fx + sunDir.x * 250, fy + sunDir.y * 250, fz + sunDir.z * 250);
       if (sky) sky.position.copy(camera.position);
       grass.update(camera.position);
+    },
+    setPixelRatio(pr) {
+      composer.setPixelRatio(pr);
     },
     setUnderwater(on) {
       if (sky) sky.visible = !on;

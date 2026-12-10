@@ -3,6 +3,26 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { VitePWA } from 'vite-plugin-pwa';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
+import type { Plugin } from 'vite';
+
+// ez-tree (arbres du mode réaliste) embarque ses ~20 textures en base64 dans son code : 4 Mo de JavaScript
+// à télécharger et à analyser. À la construction, on les sort en vraies images (plus légères, décodées à
+// part, gardées en cache) ; le code ne garde que leur adresse.
+function ezTreeTextures(): Plugin {
+  return {
+    name: 'ez-tree-textures',
+    apply: 'build',
+    transform(code, id) {
+      if (!/ez-tree[\\/]build[\\/]ez-tree\.es\.js$/.test(id)) return null;
+      let n = 0;
+      const out = code.replace(/(["'])data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)\1/g, (_m, _q, ext: string, b64: string) => {
+        const ref = this.emitFile({ type: 'asset', name: `ez-tree-${n++}.${ext === 'jpeg' ? 'jpg' : 'png'}`, source: Buffer.from(b64, 'base64') });
+        return `import.meta.ROLLUP_FILE_URL_${ref}`;
+      });
+      return n ? { code: out, map: null } : null;
+    },
+  };
+}
 
 // Empreinte de chaque carte, modèle d'oiseau et image d'aperçu : ajoutée à l'adresse (?v=…) pour qu'une
 // nouvelle version soit téléchargée tout de suite, au lieu de resservir une fois l'ancienne depuis le cache.
@@ -29,6 +49,7 @@ export default defineConfig({
   preview: { port: 5183 },
   plugins: [
     svelte(),
+    ezTreeTextures(),
     VitePWA({
       registerType: 'prompt',
       manifest: false, // seul le portail est installable
@@ -43,7 +64,7 @@ export default defineConfig({
         // Cartes en modèle 3D (maison) : gardées sur le téléphone après la première visite.
         runtimeCaching: [
           {
-            urlPattern: /\/envol\/(textures\/|assets\/(realiste|ez-tree)[^/]*\.js$)/,
+            urlPattern: /\/envol\/(textures\/|assets\/(realiste|ez-tree)[^/]*\.(js|jpg|png)$)/,
             handler: 'CacheFirst',
             options: { cacheName: 'envol-realiste', cacheableResponse: { statuses: [0, 200] } },
           },

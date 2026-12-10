@@ -3,6 +3,7 @@
 //   - comportement : fonction pure `stepIbex` (testée) ;
 //   - dessin : un groupe par animal (corps, cou, tête, cornes annelées, barbiche, pattes articulées).
 import * as THREE from 'three';
+import { mergeStatic, rigRefs } from './fusion';
 import { mulberry32 } from './terrain';
 import { addDetail } from './detail';
 
@@ -248,6 +249,7 @@ export function buildIbex(
       // Un ou deux mâles aux grandes cornes par harde, des femelles et un éterlou plus petit.
       const male = i < 2;
       const rig = makeRig(shared, male, i === n - 1 ? 0.7 : male ? 1.05 : 0.9);
+      mergeStatic(rig.root, track, rigRefs(rig)); // 28 dessins → 13
       scene.add(rig.root);
       rigs.push(rig);
     }
@@ -260,7 +262,10 @@ export function buildIbex(
       const s = (animals[i] = stepIbex(animals[i], dt, rnd, groundAt));
       const rig = rigs[i];
       // Loin de la caméra : on ne calcule que la position (pas l'animation des pattes).
-      const far = camera ? camera.position.distanceTo(look.set(s.x, rig.root.position.y, s.z)) > 220 : false;
+      const d = camera ? camera.position.distanceTo(look.set(s.x, rig.root.position.y, s.z)) : 0;
+      const far = d > 220;
+      // Au-delà de ~260 m, un bouquetin fait moins de deux pixels : on ne le dessine plus.
+      rig.root.visible = d < 260;
       const y = groundAt(s.x, s.z);
       rig.root.position.set(s.x, y, s.z);
       // Le corps suit la pente dans le sens de la marche.

@@ -87,6 +87,9 @@ export function addDetail<T extends THREE.Material>(mat: T, opts: DetailOptions)
   const kind = { sol: 0, roche: 1, feuillage: 2 }[opts.kind];
   const strength = opts.strength ?? 1;
   const prev = mat.onBeforeCompile;
+  // Repère pour la fusion des animaux (fusion.ts) : matériau « détail seul », reproductible à l'identique.
+  if (prev === THREE.Material.prototype.onBeforeCompile) mat.userData.detail = { ...opts };
+  else mat.userData.shaderExtra = true;
   mat.onBeforeCompile = (sh, r) => {
     prev?.call(mat, sh, r);
     sh.uniforms.uDetail = { value: tex };

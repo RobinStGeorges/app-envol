@@ -10,6 +10,8 @@ import { buildCanyon, CANYON } from './canyon';
 import { buildParc, onPath, PARC, parcPlacements } from './parc';
 import { buildIbex } from './bouquetins';
 import { addDetail } from './detail';
+import { addWind } from './vent';
+import { addWaterLook, bakeDepth } from './eau';
 
 export type PropKind = 'conifer' | 'leafy' | 'rock';
 
@@ -81,44 +83,63 @@ export function decorPlacements(d: DecorSpec, factor = 1): Placement[] {
   return out;
 }
 
-/** Arbres et rochers low-poly (style standard). */
+/**
+ * Arbres et rochers low-poly (style standard) : 4 dessins en tout (troncs, cônes, boules, rochers), en instances.
+ * Chaque arbre a sa nuance (couleur de la carte légèrement variée) et ses feuillages bougent au vent.
+ */
 export function buildLowPolyProps(scene: THREE.Scene, list: Placement[], track: <T extends { dispose(): void }>(x: T) => T) {
-  const trunkMat = track(addDetail(new THREE.MeshLambertMaterial({ color: '#6b4a2e', flatShading: true }), { kind: 'roche', strength: 0.7 }));
-  const mats = new Map<string, THREE.Material>();
-  const mat = (c: string) =>
-    mats.get(c) ?? (mats.set(c, track(addDetail(new THREE.MeshLambertMaterial({ color: c, flatShading: true }), { kind: 'feuillage' }))), mats.get(c)!);
-  const cone = track(new THREE.ConeGeometry(1, 1, 6));
-  const ball = track(new THREE.IcosahedronGeometry(1, 0));
-  const trunk = track(new THREE.CylinderGeometry(0.25, 0.35, 1, 5));
-  const rock = track(new THREE.DodecahedronGeometry(1, 0));
+  const rnd = mulberry32(0x7ee5);
+  const trunkMat = track(addDetail(new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true }), { kind: 'roche', strength: 0.7 }));
+  const leafMat = (amp: number) =>
+    track(addWind(addDetail(new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true }), { kind: 'feuillage' }), { base: -0.5, top: 0.5, amp }));
+  const rockMat = track(addDetail(new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true }), { kind: 'roche' }));
+  type Inst = { x: number; y: number; z: number; sx: number; sy: number; sz: number; rx: number; ry: number; color: THREE.Color };
+  const parts: Record<'trunk' | 'cone' | 'ball' | 'rock', Inst[]> = { trunk: [], cone: [], ball: [], rock: [] };
+  const trunkColor = new THREE.Color('#6b4a2e');
+  const vary = (c: string) => {
+    const col = new THREE.Color(c);
+    const hsl = { h: 0, s: 0, l: 0 };
+    col.getHSL(hsl);
+    return col.setHSL(hsl.h + (rnd() - 0.5) * 0.03, hsl.s * (0.9 + rnd() * 0.2), hsl.l * (0.88 + rnd() * 0.24));
+  };
   for (const { kind, x, y, z, s, rot, color } of list) {
-    const m = mat(color);
     if (kind === 'rock') {
-      const r = new THREE.Mesh(rock, m);
-      r.position.set(x, y + s, z);
-      r.scale.setScalar(s * 2.2);
-      r.rotation.set(rot, rot * 0.7, 0);
-      scene.add(r);
+      parts.rock.push({ x, y: y + s, z, sx: s * 2.2, sy: s * 2.2, sz: s * 2.2, rx: rot, ry: rot * 0.7, color: vary(color) });
     } else if (kind === 'conifer') {
-      const t = new THREE.Mesh(trunk, trunkMat);
-      t.scale.set(s, s * 2, s);
-      t.position.set(x, y + s, z);
-      const c1 = new THREE.Mesh(cone, m);
-      c1.scale.set(s * 2.4, s * 4, s * 2.4);
-      c1.position.set(x, y + s * 3.6, z);
-      const c2 = new THREE.Mesh(cone, m);
-      c2.scale.set(s * 1.8, s * 3, s * 1.8);
-      c2.position.set(x, y + s * 5.4, z);
-      scene.add(t, c1, c2);
+      const c = vary(color);
+      parts.trunk.push({ x, y: y + s, z, sx: s, sy: s * 2, sz: s, rx: 0, ry: rot, color: trunkColor.clone().multiplyScalar(0.9 + rnd() * 0.2) });
+      parts.cone.push({ x, y: y + s * 3.6, z, sx: s * 2.4, sy: s * 4, sz: s * 2.4, rx: 0, ry: rot, color: c });
+      parts.cone.push({ x, y: y + s * 5.4, z, sx: s * 1.8, sy: s * 3, sz: s * 1.8, rx: 0, ry: rot + 0.5, color: c.clone().multiplyScalar(1.06) });
     } else {
-      const t = new THREE.Mesh(trunk, trunkMat);
-      t.scale.set(s, s * 2.6, s);
-      t.position.set(x, y + s * 1.3, z);
-      const b = new THREE.Mesh(ball, m);
-      b.scale.setScalar(s * 2.3);
-      b.position.set(x, y + s * 3.8, z);
-      scene.add(t, b);
+      parts.trunk.push({ x, y: y + s * 1.3, z, sx: s, sy: s * 2.6, sz: s, rx: 0, ry: rot, color: trunkColor.clone().multiplyScalar(0.9 + rnd() * 0.2) });
+      parts.ball.push({ x, y: y + s * 3.8, z, sx: s * 2.3, sy: s * 2.3 * (0.9 + rnd() * 0.25), sz: s * 2.3, rx: 0, ry: rot, color: vary(color) });
     }
+  }
+  const geos = {
+    trunk: track(new THREE.CylinderGeometry(0.25, 0.35, 1, 5)),
+    cone: track(new THREE.ConeGeometry(1, 1, 6)),
+    ball: track(new THREE.IcosahedronGeometry(1, 0)),
+    rock: track(new THREE.DodecahedronGeometry(1, 0)),
+  };
+  const mats = { trunk: trunkMat, cone: leafMat(0.05), ball: leafMat(0.07), rock: rockMat };
+  const dummy = new THREE.Object3D();
+  for (const k of ['trunk', 'cone', 'ball', 'rock'] as const) {
+    const items = parts[k];
+    if (!items.length) continue;
+    const inst = new THREE.InstancedMesh(geos[k], mats[k], items.length);
+    items.forEach((it, i) => {
+      dummy.position.set(it.x, it.y, it.z);
+      dummy.rotation.set(it.rx, it.ry, 0);
+      dummy.scale.set(it.sx, it.sy, it.sz);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+      inst.setColorAt(i, it.color);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    inst.computeBoundingSphere();
+    inst.userData.lowPoly = k;
+    scene.add(inst);
   }
 }
 
@@ -172,6 +193,8 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
     const wGeo = track(new THREE.PlaneGeometry(size, size));
     wGeo.rotateX(-Math.PI / 2);
     const wMat = track(new THREE.MeshLambertMaterial({ color: d.water, transparent: true, opacity: 0.85, side: THREE.DoubleSide })); // visible aussi d'en dessous (nage)
+    // Style standard : vagues, reflets, écume au rivage (le mode réaliste remplace ce matériau).
+    if (opts.props) addWaterLook(wMat, track(bakeDepth((x, z) => heightAt(x, z, d), size, opts.mobile ? 192 : 256)), size, d.sky);
     water = new THREE.Mesh(wGeo, wMat);
     water.position.y = 0;
     scene.add(water);
