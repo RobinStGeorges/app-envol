@@ -64,6 +64,8 @@ export interface BirdSpec {
   climber?: boolean;
   /** Voit dans le noir (chouette) : cône de vision comme une lampe torche la nuit (visionNocturne.ts). */
   nightVision?: boolean;
+  /** Nage (nage.ts) : « poisson » ne vit que sous l'eau (cartes avec de l'eau) ; « plongeur » vole et plonge. */
+  swimmer?: 'poisson' | 'plongeur';
 }
 
 export interface DecorSpec {
@@ -116,6 +118,17 @@ export const BIRDS: readonly BirdSpec[] = [
     speed: 0.9, // marche ; course ×4,2
     agility: 2.8,
     walker: true,
+  },
+  { id: 'cincle', name: 'Cincle plongeur', swimmer: 'plongeur', colors: { back: '#3b3431', belly: '#5a3524', wings: '#2f2a28', beak: '#1a1a1a', head: '#5a4234', throat: '#f4f1ea', chest: '#f4f1ea', primaries: '#262220', tail: '#2c2725', legs: '#a08870' }, wingspan: 0.28, length: 0.18, speed: 6.5, agility: 2.6, shape: { tail: 0.55, wing: 0.9 } },
+  {
+    id: 'shubunkin',
+    name: 'Poisson rouge shubunkin',
+    swimmer: 'poisson',
+    colors: { back: '#e0442a', belly: '#f4f1ea', wings: '#d8dfe8', beak: '#e0442a', tail: '#e0442a' },
+    wingspan: 0.08, // largeur avec les nageoires ; longueur 16 cm avec la queue
+    length: 0.16,
+    speed: 1.2, // nage tranquille ; coups de queue jusqu'à ×2,5
+    agility: 3,
   },
   {
     id: 'araignee',

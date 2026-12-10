@@ -76,6 +76,8 @@ export interface Ambiance {
   sfx(e: Sfx): void;
   /** Bourdonnement continu des ailes du colibri (0 = silence, 1 = plein). */
   setHum(level: number): void;
+  /** Sous l'eau : tous les sons sont étouffés (filtre passe-bas). */
+  setUnderwater(on: boolean): void;
   dispose(): void;
 }
 
@@ -86,7 +88,9 @@ export type Sfx =
   | { kind: 'reception'; size: number; strength: number; hard: boolean }
   | { kind: 'fil'; size: number; strength: number }
   /** Pic qui tambourine (mission) : `pan` −1 (gauche) … 1 (droite), `strength` selon la distance. */
-  | { kind: 'tambour'; size: number; strength: number; pan: number };
+  | { kind: 'tambour'; size: number; strength: number; pan: number }
+  /** Plongeon ou sortie de l'eau. */
+  | { kind: 'plouf'; size: number; strength: number };
 
 type Ctx = AudioContext;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -114,7 +118,11 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -18;
   comp.ratio.value = 3;
-  master.connect(comp).connect(ctx.destination);
+  // Filtre « sous l'eau » (ouvert en temps normal).
+  const muffle = ctx.createBiquadFilter();
+  muffle.type = 'lowpass';
+  muffle.frequency.value = 20000;
+  master.connect(muffle).connect(comp).connect(ctx.destination);
   master.gain.value = 0;
   master.gain.setTargetAtTime(1, ctx.currentTime, 1.2); // fondu d'entrée
   const natureBus = ctx.createGain();
@@ -738,6 +746,34 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
       g.gain.value = 0;
       const p = ctx.createStereoPanner();
       p.pan.value = rand(-0.08, 0.08);
+      if (e.kind === 'plouf') {
+        // Gerbe d'eau : souffle large et bref, puis glouglou (bulles) qui monte.
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(3500, t);
+        lp.frequency.exponentialRampToValueAtTime(500, t + 0.35);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.35 * e.strength, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+        src.connect(lp).connect(g).connect(p).connect(sfxBus);
+        src.start(t, Math.random() * 3, 0.5);
+        for (let i = 0; i < 5; i++) {
+          const o = ctx.createOscillator();
+          o.type = 'sine';
+          const t0 = t + 0.08 + i * rand(0.04, 0.09);
+          const f0 = rand(350, 700);
+          o.frequency.setValueAtTime(f0, t0);
+          o.frequency.exponentialRampToValueAtTime(f0 * 2.2, t0 + 0.06);
+          const og = ctx.createGain();
+          og.gain.setValueAtTime(0.0001, t0);
+          og.gain.exponentialRampToValueAtTime(0.08 * e.strength, t0 + 0.01);
+          og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
+          o.connect(og).connect(sfxBus);
+          o.start(t0);
+          o.stop(t0 + 0.1);
+        }
+        return;
+      }
       if (e.kind === 'tambour') {
         // Rafale de petits coups secs sur le bois (≈ 16 par seconde, qui ralentissent).
         p.pan.value = e.pan;
@@ -839,6 +875,9 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
         s2.connect(bp).connect(g2).connect(p);
         s2.start(t, Math.random() * 3, dur * 2);
       }
+    },
+    setUnderwater(on) {
+      muffle.frequency.setTargetAtTime(on ? 420 : 20000, ctx.currentTime, 0.15);
     },
     setHum(level) {
       humGain.gain.setTargetAtTime(0.05 * Math.max(0, Math.min(1, level)), ctx.currentTime, 0.06);

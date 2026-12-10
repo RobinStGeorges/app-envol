@@ -8,10 +8,11 @@
 //   perched  posé : il avance (ou recule) en sautillant, tourne sur place ; battre des ailes ou Ctrl = s'envoler
 //   walk     animal terrestre (chat) : marche, court (Maj), saute (Espace), monte les marches basses
 import { stepSpider } from './araignee';
+import { shouldDive, stepFishAir, stepSwim, type SwimWorld } from './nage';
 import type { Controls } from '../lib/controls';
 import type { Collision, Vec3 } from './colliders';
 
-export type FlightMode = 'fly' | 'hover' | 'landing' | 'perched' | 'walk';
+export type FlightMode = 'fly' | 'hover' | 'landing' | 'perched' | 'walk' | 'swim';
 
 export interface FlightState {
   x: number;
@@ -75,6 +76,8 @@ export interface FlightParams {
   maxFactor?: number;
   /** Animal terrestre (chat) : marche au sol ; `cruise` = vitesse de marche. */
   walker?: boolean;
+  /** Nage (nage.ts) : poisson (toujours sous l'eau) ou plongeur (vole et plonge). */
+  swim?: { kind: 'poisson' | 'plongeur'; world: SwimWorld };
   /** Araignée : grimpe partout et tire des fils (araignee.ts). */
   spider?: import('./araignee').SpiderParams;
   /** Zones interdites au marcheur (eau). */
@@ -187,6 +190,13 @@ export function step(
 ): FlightState {
   dt = Math.min(Math.max(dt, 0), 0.05); // évite les sauts si l'onglet a été mis en pause
   if (p.spider) return stepSpider(s, c, dt, p, p.spider);
+  if (p.swim) {
+    const w = p.swim.world;
+    const R = p.radius ?? 0.05;
+    if (p.swim.kind === 'poisson') return s.y > w.level ? stepFishAir(s, dt, w) : stepSwim(s, c, dt, p, w, 'poisson');
+    if (s.mode === 'swim') return stepSwim(s, c, dt, p, w, 'plongeur');
+    if (shouldDive(s, w, R)) return stepSwim({ ...s, mode: 'swim', y: w.level - R, vy: 0 }, c, dt, p, w, 'plongeur');
+  }
   if (p.walker) return stepWalk(s, c, dt, p, groundAt);
   const { mode, takeoff } = nextMode(s, c, p);
   let st: FlightState = { ...s, mode, landHeld: !!c.land };

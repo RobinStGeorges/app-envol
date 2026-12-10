@@ -34,7 +34,11 @@
     cards[i]?.focus();
   }
 
+  /** Le poisson n'a sa place que sur une carte avec de l'eau. */
+  const unavailable = (b: (typeof BIRDS)[number]) => b.swimmer === 'poisson' && !decor.water;
+
   async function choose(i: number) {
+    if (unavailable(BIRDS[i])) return;
     set({ bird: BIRDS[i].id });
     // Plein écran + paysage sur téléphone (Android ; ignoré ailleurs). Doit partir d'un geste.
     if (coarse) {
@@ -101,6 +105,7 @@
         class="card"
         class:cursor={padConnected && cursor === i}
         aria-current={settings.bird === b.id}
+        disabled={unavailable(b)}
         aria-label={b.climber ? `${b.name}, grimpe aux murs et se balance au bout de son fil. Partir` : b.walker ? `${b.name}, marche, court et saute. Partir` : `${b.name}, envergure ${envergure(b.wingspan)}. Décoller`}
         onclick={() => choose(i)}
         onfocus={() => (cursor = i)}
@@ -113,7 +118,17 @@
           {/if}
         </span>
         <span class="name">{b.name}</span>
-        <span class="meta fc-muted">{b.climber ? 'grimpe aux murs, fil de soie' : b.walker ? 'marche, court, saute' : envergure(b.wingspan) + (b.canHover ? ' · vol sur place' : '')}</span>
+        <span class="meta fc-muted"
+          >{unavailable(b)
+            ? 'il faut une carte avec de l’eau'
+            : b.swimmer === 'poisson'
+              ? 'nage sous l’eau'
+              : b.climber
+                ? 'grimpe aux murs, fil de soie'
+                : b.walker
+                  ? 'marche, court, saute'
+                  : envergure(b.wingspan) + (b.swimmer === 'plongeur' ? ' · vole et plonge' : b.canHover ? ' · vol sur place' : '')}</span
+        >
       </button>
     {/each}
   </div>
@@ -125,6 +140,10 @@
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 0.7rem;
+  }
+  .card:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
   .card {
     display: flex;

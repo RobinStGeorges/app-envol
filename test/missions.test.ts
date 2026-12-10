@@ -24,7 +24,7 @@ const bird = (id: string) => BIRDS.find((b) => b.id === id)!;
 describe('missions : la liste demandée', () => {
   it('les bonnes missions sur chaque carte', () => {
     const count = Object.fromEntries(DECORS.map((d) => [d.id, missionsFor(d.id).length]));
-    expect(count).toEqual({ maison: 2, parc: 3, foret: 4, montagne: 3, mer: 1, canyon: 3, nuit: 2 });
+    expect(count).toEqual({ maison: 2, parc: 3, foret: 4, montagne: 3, mer: 2, canyon: 3, nuit: 2 });
     expect(new Set(MISSIONS.map((m) => m.id)).size).toBe(MISSIONS.length);
   });
   it('certaines missions sont réservées à un animal', () => {

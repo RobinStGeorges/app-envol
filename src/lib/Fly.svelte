@@ -71,6 +71,16 @@
     return k ? keyLabel(k) : '—';
   };
   const hint = $derived.by(() => {
+    if ((bird.swimmer === 'poisson' && walkHint) || (bird.swimmer === 'plongeur' && mode === 'swim' && diveFrames < 600)) {
+      const touch = coarse && !padConnected;
+      if (bird.swimmer === 'poisson')
+        return touch
+          ? 'Glisse pour nager (monter, descendre, tourner) · bouton ailes : coups de queue · ✋ : sur place'
+          : `Flèches : nager · ${keyFor('flap')} coups de queue · ${keyFor('hover')} sur place · attention aux crabes !`;
+      return touch
+        ? 'Sous l’eau ! Bats des ailes pour nager · sans battre, tu remontes · cabre pour ressortir'
+        : `Sous l'eau ! ${keyFor('flap')} pour nager avec les ailes · sans battre tu remontes · cabre pour ressortir`;
+    }
     if (bird.climber) {
       const touch = coarse && !padConnected;
       if (swinging)
@@ -106,7 +116,15 @@
   let paused = $state(false);
   let altitude = $state(0);
   let loading = $state(true);
-  const altText = $derived(altitude < 10 ? altitude.toFixed(1).replace('.', ',') : String(Math.round(altitude)));
+  const altText = $derived(
+    altitude < 0
+      ? `profondeur ${(-altitude).toFixed(1).replace('.', ',')}`
+      : altitude < 10
+        ? altitude.toFixed(1).replace('.', ',')
+        : String(Math.round(altitude)),
+  );
+  let underwater = $state(false);
+  let diveFrames = $state(0); // le plongeur voit l'aide pendant ses ~10 premières secondes sous l'eau
   let padConnected = $state(false);
   let portrait = $state(false);
   const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
@@ -122,7 +140,7 @@
   let brakeHintShown = false;
   function readControls(): Controls {
     const c = hub.read();
-    if (c.hover && !lastHover && !bird.canHover && !bird.walker && !brakeHintShown) {
+    if (c.hover && !lastHover && !bird.canHover && !bird.walker && !bird.swimmer && !brakeHintShown) {
       brakeHintShown = true;
       showToast(`${keyFor('hover')} : freiner (seul le colibri sait faire du sur place)`);
     }
@@ -228,8 +246,17 @@
       onMission,
       onSfx: (e) => ambiance?.sfx(e),
       onHum: (l) => ambiance?.setHum(l),
+      onNotice: (t) => {
+        showToast(t);
+        if (settings.vibrate && coarse) navigator.vibrate?.([40, 40, 40]);
+      },
+      onUnderwater: (on) => {
+        underwater = on;
+        ambiance?.setUnderwater(on);
+      },
       onFrame: (st, above) => {
         altitude = above;
+        if (st.mode === 'swim' && diveFrames < 600) diveFrames++;
         if (st.mode !== mode) mode = st.mode;
         if (!!st.anchor !== swinging) swinging = !!st.anchor && !st.grounded;
         else if (swinging && st.grounded) swinging = false;
@@ -305,6 +332,7 @@
 
 <div class="fly">
   <canvas bind:this={canvas}></canvas>
+  {#if underwater}<div class="sous-eau" aria-hidden="true"></div>{/if}
 
   {#if error}
     <div class="overlay">
@@ -384,7 +412,7 @@
     {#if coarse}
       <TouchControls
         invertY={settings.invertY}
-        canHover={!!bird.canHover}
+        canHover={!!bird.canHover || bird.swimmer === 'poisson'}
         walker={!!bird.walker}
         climber={!!bird.climber}
         perched={mode === 'perched'}
@@ -469,6 +497,13 @@
     width: 100%;
     height: 100%;
     display: block;
+  }
+  .sous-eau {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 50% 20%, rgba(120, 220, 230, 0.12), rgba(5, 40, 60, 0.35) 75%);
+    mix-blend-mode: multiply;
   }
   .mission {
     position: absolute;

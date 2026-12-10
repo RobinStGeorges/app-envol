@@ -34,6 +34,8 @@ export interface RealisticFx {
   /** Ajoute une passe d'image (vision nocturne…) avant le halo et la sortie. */
   addPass(pass: import('three/examples/jsm/postprocessing/Pass.js').Pass): void;
   resize(w: number, h: number): void;
+  /** Caméra sous l'eau : ciel et nuages cachés (on voit la surface d'en dessous). */
+  setUnderwater(on: boolean): void;
   dispose(): void;
 }
 
@@ -286,6 +288,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
   }
 
   // ---------- Eau ----------
+  let underside: THREE.Mesh | null = null;
   // Surface PBR : reflet du ciel selon l'angle (Fresnel), vaguelettes animées par carte de normales.
   // Plus sobre et moins coûteux qu'un miroir temps réel, et cohérent avec l'étalonnage.
   let waterNormal: THREE.Texture | null = null;
@@ -308,6 +311,18 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
     world.water.material = wm;
     world.water.receiveShadow = true;
     world.water.castShadow = false;
+    // Vue d'en dessous (nage) : surface mate et claire, sans les reflets du ciel.
+    const under = new THREE.Mesh(
+      world.water.geometry,
+      track(new THREE.MeshBasicMaterial({ color: d.id === 'mer' ? '#7fd0dc' : '#6fb59a', side: THREE.BackSide, transparent: true, opacity: 0.75, depthWrite: false })),
+    );
+    under.position.copy(world.water.position);
+    under.rotation.copy(world.water.rotation);
+    under.scale.copy(world.water.scale);
+    under.renderOrder = -1;
+    under.visible = false;
+    world.water.parent?.add(under);
+    underside = under;
   }
 
   // ---------- Vrais arbres (ez-tree), en instances ----------
@@ -439,6 +454,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
   const grass = buildGrass(scene, world, mood, uTime, track);
 
   // ---------- Nuages ----------
+  let clouds: THREE.Mesh | null = null;
   if (!night) {
     const cg = track(new THREE.PlaneGeometry(4000, 4000));
     cg.rotateX(-Math.PI / 2);
@@ -463,7 +479,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
           }`,
       }),
     );
-    const clouds = new THREE.Mesh(cg, cm);
+    clouds = new THREE.Mesh(cg, cm);
     clouds.position.y = 260;
     clouds.frustumCulled = false;
     clouds.renderOrder = -1;
@@ -557,6 +573,11 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
       sun.position.set(fx + sunDir.x * 250, fy + sunDir.y * 250, fz + sunDir.z * 250);
       if (sky) sky.position.copy(camera.position);
       grass.update(camera.position);
+    },
+    setUnderwater(on) {
+      if (sky) sky.visible = !on;
+      if (clouds) clouds.visible = !on;
+      if (underside) underside.visible = on;
     },
     addPass(pass) {
       composer.insertPass(pass, composer.passes.indexOf(bloom));

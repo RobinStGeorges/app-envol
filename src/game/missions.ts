@@ -10,7 +10,7 @@ import { CANYON, canyonMaze } from './canyon';
 import { PARC, inLake, lakeEdge } from './parc';
 import { mulberry32 } from './terrain';
 
-export type MissionNeed = 'tous' | 'oiseau' | 'chat' | 'chouette';
+export type MissionNeed = 'tous' | 'oiseau' | 'chat' | 'chouette' | 'nageur';
 
 export interface MissionStatus {
   id: string;
@@ -42,6 +42,11 @@ export interface MissionWorld {
   wild: () => { id: string; x: number; y: number; z: number }[];
   /** Poisson en train de sauter (ou null). */
   fish: () => { x: number; y: number; z: number } | null;
+  /** Bord de mer : coins des récifs (tunnels, culs-de-sac) et crabes gardiens. */
+  sea?: {
+    spots: { x: number; y: number; z: number; kind: string }[];
+    addCrabs(points: { x: number; z: number }[], range: number): () => void;
+  };
 }
 
 export interface MissionControl {
@@ -82,16 +87,19 @@ export interface MissionDef {
 }
 
 /** La mission est-elle jouable avec cet animal ? (pure) */
-export function canPlay(def: Pick<MissionDef, 'need'>, bird: { id: string; walker?: boolean }): boolean {
+export function canPlay(def: Pick<MissionDef, 'need'>, bird: { id: string; walker?: boolean; swimmer?: string }): boolean {
   switch (def.need) {
     case 'tous':
-      return true;
+      // Le poisson ne sort pas de l'eau : seulement les missions où il peut aller.
+      return bird.swimmer !== 'poisson';
     case 'oiseau':
-      return !bird.walker;
+      return !bird.walker && bird.swimmer !== 'poisson';
     case 'chat':
       return bird.id === 'chat';
     case 'chouette':
       return bird.id === 'hulotte';
+    case 'nageur':
+      return !!bird.swimmer;
   }
 }
 
@@ -100,6 +108,7 @@ export const NEED_LABEL: Record<MissionNeed, string> = {
   oiseau: 'un oiseau',
   chat: 'le chat',
   chouette: 'la chouette',
+  nageur: 'un animal qui nage (poisson rouge, cincle)',
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -119,6 +128,29 @@ export function crossedRing(a: V3, b: V3, c: V3, n: V3, r: number): boolean {
   const t = da === db ? 0 : da / (da - db);
   const p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   return Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) <= r;
+}
+
+/** Huîtres perlières : `n` coins de récifs différents (à plus de 20 m les uns des autres), les plus proches
+ * du départ, tunnels d'abord à distance égale. Pur. */
+export function pickOysterSpots<T extends { x: number; z: number; kind: string }>(spots: T[], from: { x: number; z: number }, n: number): T[] {
+  const dist = (p: T) => Math.hypot(p.x - from.x, p.z - from.z) - (p.kind === 'tunnel' ? 15 : 0);
+  const out: T[] = [];
+  for (const p of [...spots].sort((a, b) => dist(a) - dist(b))) {
+    if (out.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 20)) continue;
+    out.push(p);
+    if (out.length === n) break;
+  }
+  return out;
+}
+
+/** Ouverture d'une huître (0 fermée, 1 grande ouverte) : 2,5 s fermée, 4 s ouverte, transitions douces. Pur. */
+export function oysterOpen(t: number): number {
+  const T = 7.5;
+  const u = (((t % T) + T) % T);
+  if (u < 2.5) return 0;
+  if (u < 3) return (u - 2.5) / 0.5;
+  if (u < 7) return 1;
+  return 1 - (u - 7) / 0.5;
 }
 
 /** Temps de suivi : monte tant que la condition tient, repart à zéro après une seconde de perte. */
@@ -293,6 +325,64 @@ function makeArch(track: Track, w: number, h: number): THREE.Group {
 }
 
 /** Pic épeiche accroché à un tronc. */
+/** Huître perlière : coquille du bas, valve du haut articulée à l'arrière, perle nacrée qui luit. */
+function makeOyster(track: Track) {
+  const g = new THREE.Group();
+  const shell = track(new THREE.MeshStandardMaterial({ color: '#8a8070', roughness: 0.9, flatShading: true }));
+  const nacre = track(new THREE.MeshStandardMaterial({ color: '#e8e0f0', roughness: 0.25, metalness: 0.3, side: THREE.DoubleSide }));
+  const valve = (up: boolean) => {
+    const geo = track(new THREE.SphereGeometry(0.32, 14, 6, 0, Math.PI * 2, up ? 0 : Math.PI / 2, Math.PI / 2));
+    geo.scale(1, 0.32, 0.85);
+    // Bord ondulé (côtes de la coquille).
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const a = Math.atan2(pos.getZ(i), pos.getX(i));
+      pos.setY(i, pos.getY(i) + Math.sin(a * 9) * 0.012);
+    }
+    geo.computeVertexNormals();
+    const o = new THREE.Group();
+    o.add(new THREE.Mesh(geo, shell));
+    const inner = new THREE.Mesh(geo, nacre);
+    inner.scale.setScalar(0.94);
+    o.add(inner);
+    return o;
+  };
+  const bottom = valve(false);
+  bottom.position.y = 0.1;
+  g.add(bottom);
+  // Valve du haut : charnière à l'arrière (+z).
+  const hinge = new THREE.Group();
+  hinge.position.set(0, 0.1, 0.27);
+  const top = valve(true);
+  top.position.z = -0.27;
+  hinge.add(top);
+  g.add(hinge);
+  const pearl = new THREE.Mesh(track(new THREE.SphereGeometry(0.065, 14, 10)), track(new THREE.MeshStandardMaterial({ color: '#fffaf2', emissive: '#fff0e0', emissiveIntensity: 0.9, roughness: 0.15, metalness: 0.2 })));
+  pearl.position.set(0, 0.135, -0.02);
+  g.add(pearl);
+  // Halo : visible de loin dans l'eau trouble.
+  const halo = new THREE.Sprite(track(new THREE.SpriteMaterial({ map: glowTexture(track), color: '#fff2dd', transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending })));
+  halo.scale.setScalar(1.1);
+  halo.position.copy(pearl.position);
+  g.add(halo);
+  return { g, hinge, pearl, halo };
+}
+
+function glowTexture(track: Track) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d');
+  if (x) {
+    const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.3, 'rgba(255,240,220,0.45)');
+    gr.addColorStop(1, 'rgba(255,240,220,0)');
+    x.fillStyle = gr;
+    x.fillRect(0, 0, 64, 64);
+  }
+  return track(new THREE.CanvasTexture(c));
+}
+
 function makeWoodpecker(track: Track): THREE.Group {
   const g = new THREE.Group();
   const black = track(new THREE.MeshLambertMaterial({ color: '#1a1a1a', flatShading: true }));
@@ -817,6 +907,64 @@ export const MISSIONS: MissionDef[] = [
         dispose: () => (ctl.boostFish(false), b.dispose()),
       };
     },
+  },
+  {
+    id: 'mer-perles',
+    decor: 'mer',
+    title: 'Les perles des crabes',
+    goal: 'Au fond des récifs, des huîtres perlières sont gardées par des crabes. Récolte 3 perles : approche quand l’huître est ouverte… sans te faire pincer !',
+    need: 'nageur',
+    create(w) {
+      const b = base(w);
+      const N = 3;
+      const spots = w.sea ? pickOysterSpots(w.sea.spots, w.spawn, N) : [];
+      const oysters = spots.map((p, i) => {
+        const m = makeOyster(b.track);
+        m.g.position.set(p.x, p.y - 0.02, p.z);
+        m.g.rotation.y = i * 2.1;
+        b.add(m.g);
+        return { ...m, p, phase: i * 2.3, taken: false };
+      });
+      // Deux crabes gardiens par huître, de part et d'autre.
+      const removeGuards = w.sea?.addCrabs(spots.flatMap((p) => [{ x: p.x + 0.7, z: p.z + 0.5 }, { x: p.x - 0.6, z: p.z - 0.6 }]), 3);
+      let t = 0;
+      let got = 0;
+      let closedHint = 0;
+      return {
+        update(f) {
+          b.tick(f.dt);
+          t += f.dt;
+          const s = f.state;
+          let nearest = Infinity;
+          for (const o of oysters) {
+            const k = o.taken ? 1 : oysterOpen(t + o.phase);
+            o.hinge.rotation.x = k * 0.85;
+            if (o.taken) continue;
+            o.halo.material.opacity = 0.25 + 0.55 * k;
+            const pw = o.pearl.getWorldPosition(new THREE.Vector3());
+            const d = Math.hypot(s.x - pw.x, s.y - pw.y, s.z - pw.z);
+            nearest = Math.min(nearest, Math.hypot(s.x - o.p.x, s.z - o.p.z));
+            if (d < Math.max(0.6, w.wingspan * 2)) {
+              if (k > 0.6) {
+                o.taken = true;
+                o.pearl.visible = o.halo.visible = false;
+                got++;
+                b.say(got < N ? `Une perle ! Encore ${N - got}.` : 'Les 3 perles ! 🦪');
+              } else if (closedHint <= 0) {
+                b.say('L’huître est fermée… attends qu’elle s’ouvre.');
+                closedHint = 3;
+              }
+            }
+          }
+          closedHint -= f.dt;
+          const done = got >= N;
+          const where = Number.isFinite(nearest) ? ` · la plus proche à ${Math.round(nearest)} m` : '';
+          return b.status('mer-perles', 'Les perles des crabes', done ? `3 perles en ${fmt(b.time)} s !` : `Perles : ${got}/${N}${where}`, done);
+        },
+        dispose: () => (removeGuards?.(), b.dispose()),
+      };
+    },
+    timed: true,
   },
   // ----- Le grand canyon
   {

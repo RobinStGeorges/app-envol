@@ -42,6 +42,8 @@ export interface WorldInfo {
   water: THREE.Mesh | null;
   /** Sol sous l'eau (un chat ne s'y aventure pas). */
   wet?: (x: number, z: number) => boolean;
+  /** Fond sous l'eau (relief brut ; `groundAt` s'arrête à la surface). */
+  seabed?: (x: number, z: number) => number;
   /** Zones où ne pas faire pousser d'herbe (maison, rue…). */
   noGrass?: (x: number, z: number) => boolean;
   /** Centres des hardes de bouquetins (montagne ; missions). */
@@ -169,7 +171,7 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
   if (d.water) {
     const wGeo = track(new THREE.PlaneGeometry(size, size));
     wGeo.rotateX(-Math.PI / 2);
-    const wMat = track(new THREE.MeshLambertMaterial({ color: d.water, transparent: true, opacity: 0.85 }));
+    const wMat = track(new THREE.MeshLambertMaterial({ color: d.water, transparent: true, opacity: 0.85, side: THREE.DoubleSide })); // visible aussi d'en dessous (nage)
     water = new THREE.Mesh(wGeo, wMat);
     water.position.y = 0;
     scene.add(water);
@@ -253,6 +255,7 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
         ? (x, z) => onPath(x, z) || heightAt(x, z, d) < 0.25 // pas d'herbe sur les allées
         : d.water ? (x, z) => heightAt(x, z, d) < 0.25 : undefined,
     wet: d.water ? (x, z) => heightAt(x, z, d) < -0.03 : undefined,
+    seabed: d.water ? (x, z) => heightAt(x, z, d) : undefined,
     update: updaters.length ? (dt, camera) => updaters.forEach((u) => u(dt, camera)) : undefined,
     dispose: () => {
       for (const x of disposables) x.dispose();

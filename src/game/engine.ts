@@ -14,6 +14,8 @@ import { buildFauna } from './faune';
 import { sfxStep } from './bruitages';
 import { MISSIONS, type MissionStatus, type MissionTracker } from './missions';
 import { buildSpider, type SpiderModel, type V3 } from './araignee';
+import { buildFish } from './poisson';
+import { buildSeabed } from './fondsMarins';
 import { buildVisionLights, createVisionPass, nightVisionLevel } from './visionNocturne';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -41,6 +43,10 @@ export interface EngineOptions {
   /** Bruitages de l'animal joué (battements d'ailes, pas) et bourdonnement du colibri (0..1, chaque image). */
   onSfx?: (e: Sfx) => void;
   onHum?: (level: number) => void;
+  /** Message bref pour l'écran (« Pincé par un crabe ! »…). */
+  onNotice?: (text: string) => void;
+  /** La caméra passe sous l'eau ou en ressort. */
+  onUnderwater?: (on: boolean) => void;
   /** Avancement de la mission en cours (null quand elle est arrêtée). */
   onMission?: (s: MissionStatus | null) => void;
   /** Reçoit l'heure et la météo environ une fois par seconde (sons). */
@@ -131,7 +137,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       radius: cam.radius,
       detail: o.detail ?? 'pc',
     });
-  } else bird = buildBird(o.bird);
+  } else if (o.bird.swimmer === 'poisson') bird = buildFish(o.bird.length ?? 0.16);
+  else bird = buildBird(o.bird);
   if (o.bird.model && !o.bird.walker) {
     try {
       const { loadGltfBird } = await import('./gltfBird');
@@ -203,6 +210,14 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   let wild = monde.faune ? makeWild() : null;
   let fauna = monde.faune ? makeFauna() : null;
   let skyTick = 0;
+  // Bord de mer : fonds marins (algues, coraux, bancs de poissons, crabes).
+  const sea =
+    o.decor.id === 'mer' && world.wet && world.seabed
+      ? buildSeabed(scene, { level: 0, seabed: world.seabed, wet: world.wet, radius: world.radius, spawn: world.spawn }, track, { mobile })
+      : null;
+  let underwaterCam = false;
+  const UW = { color: new THREE.Color('#1d6f84'), deep: new THREE.Color('#0a2c42'), tmp: new THREE.Color() };
+  let savedBackground: THREE.Scene['background'] = null;
   let mission: MissionTracker | null = null;
   let missionDone = false;
   let missionKey = '';
@@ -289,6 +304,10 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     flapRate: o.bird.flapRate ?? 1,
     walker: !!o.bird.walker,
     wet: world.wet,
+    swim:
+      o.bird.swimmer && world.wet && world.seabed
+        ? { kind: o.bird.swimmer, world: { level: 0, wet: world.wet, seabed: world.seabed, push: sea ? (x: number, y: number, z: number, r: number) => sea.field.push(x, y, z, r) : undefined } }
+        : undefined,
     spider: climber
       ? {
           surface: (q: V3, maxDist: number) => spiderSurface(q, maxDist),
@@ -306,6 +325,22 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     y: groundAt(sp.x, sp.z) + (sp.above || cam.spawnAbove),
     speed: params.cruise,
   };
+  // Poisson : départ sous l'eau, dans l'eau la plus proche du point de départ (≥ 2,5 m de fond).
+  const fishStart = () => {
+    const seabed = world.seabed!;
+    for (let r = 0; r < 400; r += 4)
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        const x = sp.x + Math.cos(a) * r;
+        const z = sp.z + Math.sin(a) * r;
+        if (world.wet?.(x, z) && seabed(x, z) < -2.5) return { x, z, y: Math.max(seabed(x, z) + 1, -1.4), yaw: Math.atan2(sp.x - x, sp.z - z) + Math.PI };
+      }
+    return { x: sp.x, z: sp.z, y: -1, yaw: sp.yaw };
+  };
+  if (o.bird.swimmer === 'poisson' && world.wet && world.seabed) {
+    const f = fishStart();
+    state = { ...state, ...f, speed: params.cruise, mode: 'swim', pitch: 0, grounded: false };
+  }
   if (climber) {
     state = {
       ...state,
@@ -334,7 +369,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const upTarget = new THREE.Vector3();
   const placeCamera = (dt: number, snap = false) => {
     // Caméra derrière l'oiseau, dans son repère : en vol elle suit l'assiette (looping compris, la tête en bas avec lui).
-    const p = state.mode === 'fly' ? state.pitch : 0;
+    const p = state.mode === 'fly' || state.mode === 'swim' ? state.pitch : 0;
     const cp = Math.cos(p), sp = Math.sin(p), sy = Math.sin(state.yaw), cy = Math.cos(state.yaw);
     let fx = -sy * cp, fy = sp, fz = -cy * cp; // avant de l'oiseau
     let ux = sy * sp, uy = cp, uz = cy * sp; // dos de l'oiseau
@@ -351,14 +386,15 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       target.set(state.x - fx * d * 0.35 + ux * d * 0.95, state.y - fy * d * 0.35 + uy * d * 0.95, state.z - fz * d * 0.35 + uz * d * 0.95);
     }
     // Pas de caméra à travers les murs : on la rapproche de l'oiseau jusqu'au premier obstacle.
-    if (colliders) {
+    const camBlocked = (q: { x: number; y: number; z: number }, r: number) => !!colliders?.blocked(q, r) || (state.mode === 'swim' && !!sea?.field.hit(q.x, q.y, q.z, r));
+    if (colliders || (sea && state.mode === 'swim')) {
       const steps = 8;
       for (let i = 1; i <= steps; i++) {
         const k = i / steps;
         probe.x = state.x + (target.x - state.x) * k;
         probe.y = state.y + (target.y - state.y) * k;
         probe.z = state.z + (target.z - state.z) * k;
-        if (colliders.blocked(probe, climber ? cam.near * 1.1 : cam.near * 2 + 0.01)) {
+        if (camBlocked(probe, climber ? cam.near * 1.1 : cam.near * 2 + 0.01)) {
           const kk = Math.max(0, (i - 1) / steps);
           target.set(state.x + (target.x - state.x) * kk, state.y + (target.y - state.y) * kk, state.z + (target.z - state.z) * kk);
           snap = true;
@@ -366,7 +402,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
         }
       }
     }
-    const minY = groundAt(target.x, target.z) + cam.near * 3;
+    // Sous l'eau, la caméra peut descendre jusqu'au fond.
+    const minY = (state.mode === 'swim' && world.seabed ? world.seabed(target.x, target.z) : groundAt(target.x, target.z)) + cam.near * 3;
     if (target.y < minY) target.y = minY;
     look.set(state.x + fx * base.back + ux * cam.up * 0.4, state.y + fy * base.back + uy * cam.up * 0.4, state.z + fz * base.back + uz * cam.up * 0.4);
     upTarget.set(ux, uy, uz);
@@ -382,6 +419,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     camera.fov = cam.fov + (climber ? Math.min(12, Math.max(0, (state.speed - 1.5) * 3)) : Math.min(14, Math.max(0, ((state.speed - params.cruise) / params.cruise) * 12)));
     camera.updateProjectionMatrix();
   };
+  // Point de départ (pour revenir après un pincement de crabe).
+  const startState: FlightState = { ...state };
   placeCamera(0, true);
 
   const resize = () => {
@@ -462,6 +501,39 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       }
       wild?.update(dt, camera, sky);
       fauna?.update(dt, camera, sky, state);
+      // Plongeon / sortie de l'eau : « plouf ».
+      if ((prev.mode === 'swim') !== (state.mode === 'swim') && o.bird.swimmer === 'plongeur') o.onSfx?.({ kind: 'plouf', size: o.bird.wingspan, strength: Math.min(1, 0.4 + state.speed / 8) });
+      // Crabes : un pincement renvoie au point de départ.
+      if (sea) {
+        const { pinched } = sea.update(dt, state, underwaterCam);
+        if (pinched) {
+          state = { ...startState };
+          placeCamera(0, true);
+          o.onNotice?.('🦀 Pincé par un crabe ! Retour au point de départ.');
+        }
+      }
+      // Sous l'eau : brouillard bleu-vert qui s'assombrit avec la profondeur, ciel caché, son étouffé.
+      const under = camera.position.y < 0 && !!world.wet?.(camera.position.x, camera.position.z);
+      if (under !== underwaterCam) {
+        underwaterCam = under;
+        o.onUnderwater?.(under);
+        fx?.setUnderwater(under);
+        if (under) savedBackground = scene.background;
+        else scene.background = savedBackground;
+      }
+      if (under) {
+        const depth = Math.min(1, -camera.position.y / 18);
+        const col = UW.tmp.copy(UW.color).lerp(UW.deep, depth).multiplyScalar(0.35 + 0.65 * Math.max(0.15, sky.daylight));
+        if (scene.fog instanceof THREE.Fog) {
+          scene.fog.color.copy(col);
+          scene.fog.near = 0.3;
+          scene.fog.far = 14 + 16 * (1 - depth);
+        } else if (scene.fog instanceof THREE.FogExp2) {
+          scene.fog.color.copy(col);
+          scene.fog.density = 0.07 + depth * 0.05;
+        }
+        scene.background = col;
+      }
       if (mission && !missionDone) {
         const st = mission.update({ state, prev, dt, flapping: c.flap || (!!c.hover && !o.bird.canHover), camera });
         if (st.phase === 'reussie') missionDone = true;
@@ -478,7 +550,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
         o.onSky?.(sky);
       }
       fx?.update(dt, state);
-      o.onFrame?.(state, state.y - groundAt(state.x, state.z));
+      // Sous l'eau, l'écran affiche la profondeur (négative) plutôt que la hauteur au-dessus du fond.
+      o.onFrame?.(state, state.mode === 'swim' ? state.y : state.y - groundAt(state.x, state.z));
     }
     if (fx) fx.render(dt);
     else if (visionChain && visionLevel > 0.01) visionChain.render(dt);
@@ -501,6 +574,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     (window as unknown as { __envolCam?: unknown }).__envolCam = () => ({ cam: camera.position.toArray(), fov: camera.fov, back: cam.back });
     (window as unknown as { __envolScene?: unknown }).__envolScene = scene;
     (window as unknown as { __envolSky?: unknown }).__envolSky = clock;
+    (window as unknown as { __envolSea?: unknown }).__envolSea = sea;
     (window as unknown as { __envolLiving?: unknown }).__envolLiving = { get wild() { return wild; }, get fauna() { return fauna; }, thermals, groundAt, spiderSurface, webcast };
     (window as unknown as { __envolBird?: unknown }).__envolBird = bird.root;
     w.__envol = (patch) => {
@@ -566,6 +640,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
           animals: (sp) => f.find(sp),
           wild: () => w.list,
           fish: () => f.fish(),
+          sea: sea ? { spots: sea.spots, addCrabs: sea.addCrabs } : undefined,
         },
         {
           teleport: (p) => {

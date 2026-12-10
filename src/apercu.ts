@@ -25,7 +25,13 @@ scene.add(new THREE.HemisphereLight('#ffffff', '#7a8a6a', 0.5));
 
 async function main() {
   let bird: BirdModel = buildBird(spec);
-  if (spec.climber) {
+  if (spec.swimmer === 'poisson') {
+    const { buildFish } = await import('./game/poisson');
+    bird.dispose();
+    const f = buildFish(spec.length ?? 0.16);
+    f.animate({ mode: 'swim', flapPhase: parseFloat(params.get('phase') ?? '0.8'), speed: 0.3 } as never, false);
+    bird = f;
+  } else if (spec.climber) {
     const { buildSpider } = await import('./game/araignee');
     bird.dispose();
     const sp = buildSpider(spec.wingspan);
@@ -49,6 +55,7 @@ async function main() {
   if (!spec.walker) bird.animate({ mode: 'fly', flapPhase: 1.2, grounded: false }, false);
   bird.root.rotation.order = 'YXZ';
   bird.root.rotation.set(spec.walker ? 0 : -0.12, Math.PI + (spec.walker ? 0.75 : 0.62), spec.walker ? 0 : 0.12);
+  if (spec.swimmer === 'poisson') bird.root.rotation.set(-0.08, Math.PI + 1.25, 0.05); // de profil, on voit la queue
   const angle = params.get('angle');
   if (angle) bird.root.rotation.y = Math.PI + parseFloat(angle);
   scene.add(bird.root);
@@ -66,7 +73,7 @@ async function main() {
   // Distance pour que la sphère englobante tienne en largeur comme en hauteur (avec une petite marge).
   const half = THREE.MathUtils.degToRad(28 / 2);
   const halfH = Math.atan(Math.tan(half) * (w / h));
-  const dist = (r / Math.sin(Math.min(half, halfH))) * 0.9;
+  const dist = (r / Math.sin(Math.min(half, halfH))) * (spec.swimmer === 'poisson' ? 1.05 : 0.9);
   camera.position.copy(center).addScaledVector(dir, dist);
   camera.lookAt(center);
   renderer.render(scene, camera);
