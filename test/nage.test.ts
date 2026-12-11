@@ -26,11 +26,11 @@ function run(s: FlightState, c: Controls, p: FlightParams, seconds: number, each
 describe('nage du poisson', () => {
   const start: FlightState = { ...initialState(), x: -60, y: -3, z: 0, yaw: 0, pitch: 0, speed: 0.8, mode: 'swim' };
 
-  it('reste sous la surface et au-dessus du fond, même en piquant ou en remontant', () => {
+  it('reste dans l’eau (petits bonds au plus) et au-dessus du fond, même en piquant ou en remontant', () => {
     for (const climb of [-1, 1]) {
       run(start, { ...NEUTRAL, climb, flap: true }, fishP, 20, (s) => {
         expect(s.mode).toBe('swim');
-        expect(s.y).toBeLessThan(world.level);
+        expect(s.y).toBeLessThan(world.level + 1);
         expect(s.y).toBeGreaterThanOrEqual(world.seabed(s.x, s.z) + 0.05 - 1e-9);
       });
     }
@@ -198,5 +198,50 @@ describe('récifs : crevasses et tunnels', () => {
     expect(canPlay(m, BIRDS.find((b) => b.id === 'shubunkin')!)).toBe(true);
     expect(canPlay(m, BIRDS.find((b) => b.id === 'cincle')!)).toBe(true);
     expect(canPlay(m, BIRDS.find((b) => b.id === 'buse')!)).toBe(false);
+  });
+});
+
+describe('poisson : bond et airmode', () => {
+  const start: FlightState = { ...initialState(), x: -60, y: -2, z: 0, yaw: 0, pitch: 1.1, speed: 3, mode: 'swim' };
+  const maxY = (s0: FlightState, c: Controls, p: FlightParams, sec: number) => {
+    let top = -Infinity;
+    let back = false;
+    run(s0, c, p, sec, (st) => {
+      top = Math.max(top, st.y);
+      if (top > 0 && st.y < 0) back = true;
+      expect(st.y).toBeGreaterThanOrEqual(world.seabed(st.x, st.z) + 0.05 - 1e-9);
+    });
+    return { top, back };
+  };
+
+  it('fonce vers la surface : petit bond, plus haut s’il va plus vite, puis il replonge', () => {
+    const fast = maxY(start, { ...NEUTRAL, flap: true, climb: 1 }, fishP, 4);
+    const slow = maxY({ ...start, speed: 0.9 }, { ...NEUTRAL, climb: 1 }, { ...fishP, cruise: 0.9 }, 4);
+    expect(fast.top).toBeGreaterThan(0.1);
+    expect(fast.back).toBe(true);
+    expect(fast.top).toBeGreaterThan(slow.top);
+  });
+
+  it('nage tranquille à plat : pas de bond', () => {
+    const r = maxY({ ...start, y: -0.3, pitch: 0, speed: 0.8 }, NEUTRAL, fishP, 3);
+    expect(r.top).toBeLessThan(0);
+  });
+
+  it('airmode : l’assiette reste où on la laisse et peut faire un tour complet', () => {
+    const p: FlightParams = { ...fishP, airmode: true };
+    const deep: FlightState = { ...start, y: -8, x: -150, pitch: 0, speed: 0.5 };
+    let s = run(deep, { ...NEUTRAL, climb: 1 }, p, 0.5);
+    const held = s.pitch;
+    expect(held).toBeGreaterThan(0.5);
+    s = run(s, NEUTRAL, p, 0.5);
+    expect(s.pitch).toBeCloseTo(held, 5); // sans appui, pas de retour à plat
+    // Sans airmode, il revient à plat.
+    expect(Math.abs(run({ ...deep, pitch: held }, NEUTRAL, fishP, 2).pitch)).toBeLessThan(0.1);
+    // Appui prolongé : l'assiette dépasse la verticale (looping possible).
+    let loop = false;
+    run(deep, { ...NEUTRAL, climb: 1 }, p, 3, (st) => {
+      if (Math.cos(st.pitch) < 0) loop = true;
+    });
+    expect(loop).toBe(true);
   });
 });

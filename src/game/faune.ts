@@ -539,7 +539,8 @@ export function buildFauna(
       if (fish) {
         fish.t = 0;
         fish.m.visible = false;
-        fish.m.scale.setScalar(on ? SERIE.scale : 1);
+        // L'ellipsoïde est fait par l'échelle (0,05 × 0,08 × 0,22) : on la multiplie, sans la remplacer.
+        fish.m.scale.set(0.05, 0.08, 0.22).multiplyScalar(on ? SERIE.scale : 1);
       }
       shadow.visible = false;
     },
@@ -632,6 +633,7 @@ export function buildFauna(
           shadow.visible = true;
           shadow.position.set(sx, 0.03, sz);
           shadow.rotation.y = serie.yaw;
+          shadow.scale.set(0.7, 1, 1.5);
           shadowMat.opacity = serie.phase === 'ombre' ? 0.3 + 0.4 * u + 0.08 * Math.sin(serie.t * 6) : 0.6;
           // Remous : un rond qui grandit et s'efface, toutes les secondes (compensé de l'ellipse de l'ombre).
           const w = (serie.t * 1.2) % 1;
@@ -647,6 +649,7 @@ export function buildFauna(
           fish.m.rotation.set((0.5 - u) * 2.2, serie.yaw, 0, 'YXZ');
           fish.t = 1; // en l'air : attrapable
           shadow.position.set(fish.m.position.x, 0.03, fish.m.position.z);
+          shadow.scale.set(0.3, 1, 0.75); // en l'air, l'ombre a la taille du poisson
           shadowMat.opacity = 0.35 * (1 - Math.sin(u * Math.PI) * 0.6);
           rippleMat.opacity = 0;
           if (serie.t <= 0) {

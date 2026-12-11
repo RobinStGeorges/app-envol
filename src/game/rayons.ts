@@ -26,10 +26,13 @@ export function buildRays(scene: THREE.Scene, level = 0, count = 10): Rays {
       fragmentShader: `
         varying vec2 vUv; uniform float uOpacity; uniform float uTime; uniform float uSeed;
         void main(){
-          float edge = sin(3.14159 * vUv.x); edge *= edge;
-          float down = pow(vUv.y, 1.6);                       // s'efface en descendant
-          float stripes = 0.65 + 0.35 * sin(vUv.x * 9.0 + uSeed + uTime * 0.4);
-          float a = edge * down * stripes * uOpacity;
+          // Tout est borné : un pow() sur un nombre à peine négatif (bord du plan) donne NaN, qui dessine des
+          // traits noirs et, en mode réaliste, se répand dans le flou de l'éblouissement jusqu'à noircir l'écran.
+          vec2 uv = clamp(vUv, 0.0, 1.0);
+          float edge = sin(3.14159 * uv.x); edge *= edge;
+          float down = pow(uv.y, 1.6);                        // s'efface en descendant
+          float stripes = 0.65 + 0.35 * sin(uv.x * 9.0 + uSeed + uTime * 0.4);
+          float a = clamp(edge * down * stripes * uOpacity, 0.0, 1.0);
           gl_FragColor = vec4(vec3(0.75, 0.95, 1.0) * a, a);
         }`,
     });

@@ -550,6 +550,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       fauna?.update(dt, camera, sky, state);
       // Plongeon / sortie de l'eau : « plouf ».
       if ((prev.mode === 'swim') !== (state.mode === 'swim') && o.bird.swimmer === 'plongeur') o.onSfx?.({ kind: 'plouf', size: o.bird.wingspan, strength: Math.min(1, 0.4 + state.speed / 8) });
+      // Bond du poisson : « plouf » en sortant et en retombant.
+      if (o.bird.swimmer === 'poisson' && (prev.y < 0) !== (state.y < 0)) o.onSfx?.({ kind: 'plouf', size: 0.12, strength: Math.min(1, 0.3 + Math.abs(state.vy ?? 0) / 4) });
       // Crabes : un pincement renvoie à l'entrée du dernier récif visité (ou au départ si on n'en a visité aucun).
       if (sea) {
         reefTick -= dt;

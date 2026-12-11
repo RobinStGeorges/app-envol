@@ -32,6 +32,9 @@ export const SWIM = {
   buoyancy: 1.6,
   /** Le plongeur plonge s'il touche l'eau le nez à au moins … rad vers le bas. */
   diveAngle: -0.12,
+  /** Bond du poisson : vitesse verticale minimale à la surface (m/s), et coup de rein en sortant (×). */
+  leapMin: 0.55,
+  leapBoost: 1.3,
 };
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -49,11 +52,22 @@ export function stepSwim(s: FlightState, c: Controls, dt: number, p: FlightParam
   const R = p.radius ?? 0.05;
   const cruise = p.cruise;
   const max = cruise * SWIM.sprint * ((p.maxFactor ?? 2.2) / 2.2);
+  // Airmode (poisson) : comme les oiseaux, l'assiette tourne tant qu'on appuie et reste où on la laisse,
+  // jusqu'au tour complet ; sur le dos, le virage est inversé pour que « droite » reste la droite de l'écran.
+  const air = kind === 'poisson' && !!p.airmode;
+  const inverted = air && Math.cos(s.pitch) < 0;
   // Cap et assiette : le stick fait tourner et monter / descendre (vitesse d'assiette proportionnelle).
-  let yaw = s.yaw - (c.turn || 0) * p.agility * dt;
-  const wantPitch = (c.climb || 0) * SWIM.maxPitch;
-  let pitch = s.mode === 'swim' ? s.pitch : clamp(s.pitch, -SWIM.maxPitch, SWIM.maxPitch);
-  pitch += clamp(wantPitch - pitch, -SWIM.pitchRate * dt, SWIM.pitchRate * dt);
+  let yaw = s.yaw - (c.turn || 0) * (inverted ? -1 : 1) * p.agility * dt;
+  let pitch: number;
+  if (air) {
+    pitch = s.pitch + (c.climb || 0) * SWIM.pitchRate * 1.2 * dt;
+    if (pitch > Math.PI) pitch -= Math.PI * 2;
+    if (pitch < -Math.PI) pitch += Math.PI * 2;
+  } else {
+    const wantPitch = (c.climb || 0) * SWIM.maxPitch;
+    pitch = clamp(s.pitch > Math.PI ? s.pitch - Math.PI * 2 : s.pitch, -SWIM.maxPitch, SWIM.maxPitch);
+    pitch += clamp(wantPitch - pitch, -SWIM.pitchRate * dt, SWIM.pitchRate * dt);
+  }
   // Vitesse : coups de queue / battements → sprint ; freiner → arrêt (sur place) ; sinon nage tranquille.
   let speed = s.speed;
   const target = c.flap ? max : c.hover ? 0 : kind === 'poisson' ? cruise : cruise * 0.6;
@@ -82,7 +96,7 @@ export function stepSwim(s: FlightState, c: Controls, dt: number, p: FlightParam
   const bed = w.seabed(x, z) + R;
   if (y < bed) {
     y = bed;
-    if (pitch < 0) pitch *= 0.8;
+    if (pitch < 0 && !air) pitch *= 0.8;
   }
   let mode: FlightState['mode'] = 'swim';
   let outSpeed = speed;
@@ -97,9 +111,30 @@ export function stepSwim(s: FlightState, c: Controls, dt: number, p: FlightParam
       pitch = Math.max(pitch, 0.3);
       outVy = 0;
     } else {
-      // Le poisson reste juste sous la surface (il la frôle, le dos à l'air).
+      // Le poisson qui fonce vers la surface fait un petit bond, d'autant plus haut qu'il va vite vers le haut.
+      const up = Math.sin(pitch) * speed;
+      if (kind === 'poisson' && up > SWIM.leapMin) {
+        const hs = Math.cos(pitch) * speed;
+        const vUp = up * SWIM.leapBoost;
+        return {
+          ...s,
+          x,
+          y: w.level + 0.01,
+          z,
+          yaw,
+          pitch: Math.atan2(vUp, hs),
+          roll: 0,
+          speed: hs, // en l'air : vitesse horizontale (gardée jusqu'au retour dans l'eau)
+          vy: vUp,
+          mode: 'swim',
+          grounded: false,
+          flapPhase: s.flapPhase,
+          landHeld: !!c.land,
+        };
+      }
+      // Sinon, il reste juste sous la surface (il la frôle, le dos à l'air).
       y = top;
-      if (pitch > 0) pitch *= 0.85;
+      if (pitch > 0 && !air) pitch *= 0.85;
     }
   }
   // Ondulation : fréquence liée à la vitesse (relative à la taille).
@@ -122,10 +157,23 @@ export function stepSwim(s: FlightState, c: Controls, dt: number, p: FlightParam
   };
 }
 
-/** Le poisson hors de l'eau (départ, bond) : il retombe dedans. */
+/**
+ * Le poisson hors de l'eau (départ, bond) : parabole, le nez suit la trajectoire ; il replonge nez en bas
+ * avec sa vitesse. Pendant le bond, `speed` est la vitesse horizontale.
+ */
 export function stepFishAir(s: FlightState, dt: number, w: SwimWorld): FlightState {
+  const hs = s.speed;
   const vy = (s.vy ?? 0) - 9.81 * dt;
+  let x = s.x - Math.sin(s.yaw) * hs * dt;
+  let z = s.z - Math.cos(s.yaw) * hs * dt;
+  if (!w.wet(x, z)) {
+    x = s.x; // pas de bond sur la plage
+    z = s.z;
+  }
   const y = s.y + vy * dt;
-  if (y < w.level) return { ...s, y: w.level - 0.05, vy: 0, mode: 'swim' };
-  return { ...s, y, vy, mode: 'swim' };
+  if (y < w.level) {
+    // Retour dans l'eau : il garde son élan, nez vers le bas.
+    return { ...s, x, z, y: w.level - 0.05, vy: 0, speed: Math.hypot(hs, vy), pitch: Math.atan2(vy, hs), mode: 'swim' };
+  }
+  return { ...s, x, z, y, vy, pitch: Math.atan2(vy, hs), mode: 'swim' };
 }
