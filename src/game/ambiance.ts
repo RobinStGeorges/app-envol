@@ -97,11 +97,23 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
 
 /** Démarre l'ambiance d'une carte. Renvoie null si le navigateur n'a pas la Web Audio API. */
-export function startAmbiance(decorId: string, volumes: { music: number; nature: number; effects?: number }): Ambiance | null {
+/**
+ * `light` (téléphones) : le son est calculé sur un fil à part qui doit livrer chaque petit paquet d'échantillons
+ * à temps, sinon on entend un saut. On lui donne donc des paquets plus grands (latence « lecture » : ~0,1-0,2 s
+ * de décalage, sans importance pour une ambiance) et moins de calcul (réverbération plus courte, une seule
+ * voix par note de la nappe).
+ */
+export function startAmbiance(decorId: string, volumes: { music: number; nature: number; effects?: number }, opts: { light?: boolean } = {}): Ambiance | null {
   const AC: typeof AudioContext | undefined =
     typeof window === 'undefined' ? undefined : window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!AC) return null;
-  const ctx: Ctx = new AC();
+  const light = !!opts.light;
+  let ctx: Ctx;
+  try {
+    ctx = new AC(light ? { latencyHint: 'playback' } : undefined);
+  } catch {
+    ctx = new AC(); // anciens navigateurs : pas d'options
+  }
   const recipe = recipeFor(decorId);
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let alive = true;
@@ -133,7 +145,7 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
   musicBus.connect(master);
   sfxBus.connect(master);
   const reverb = ctx.createConvolver();
-  reverb.buffer = impulse(ctx, 3.2, 2.4);
+  reverb.buffer = impulse(ctx, light ? 1.6 : 3.2, light ? 2 : 2.4); // la convolution coûte en proportion de sa longueur
   const reverbOut = ctx.createGain();
   reverbOut.gain.value = 0.5;
   reverb.connect(reverbOut).connect(master);
@@ -636,7 +648,7 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
     const dur = rand(9, 13);
     for (const deg of chords[ci % chords.length]) {
       const f = scaleFreq(root, mode, deg) / 2;
-      for (const det of [-4, 4]) {
+      for (const det of light ? [0] : [-4, 4]) {
         const o = ctx.createOscillator();
         o.type = 'triangle';
         o.frequency.value = f;
@@ -646,7 +658,7 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
         lp.frequency.value = 900;
         const g = ctx.createGain();
         g.gain.setValueAtTime(0, t);
-        g.gain.linearRampToValueAtTime(0.05, t + dur * 0.4);
+        g.gain.linearRampToValueAtTime(light ? 0.07 : 0.05, t + dur * 0.4);
         g.gain.linearRampToValueAtTime(0, t + dur);
         const send = ctx.createGain();
         send.gain.value = 0.6;

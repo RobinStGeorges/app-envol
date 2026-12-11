@@ -272,7 +272,7 @@
       // Stockage indisponible : l'aide reviendra la prochaine fois, pas grave.
     }
     try {
-      ambiance = startAmbiance(decor.id, settings.audio);
+      ambiance = startAmbiance(decor.id, settings.audio, { light: coarse });
     } catch (e) {
       console.warn('Ambiance sonore indisponible', e);
     }
