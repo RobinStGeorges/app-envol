@@ -47,6 +47,8 @@ export interface MissionWorld {
   wild: () => { id: string; x: number; y: number; z: number }[];
   /** Poisson en train de sauter (ou null). */
   fish: () => { x: number; y: number; z: number } | null;
+  /** Ombre du poisson qui va sauter (pêche), ou null. */
+  fishShadow?: () => { x: number; z: number } | null;
   /** Bord de mer : coins des récifs (tunnels, culs-de-sac) et crabes gardiens. */
   sea?: {
     spots: { x: number; y: number; z: number; kind: string }[];
@@ -844,11 +846,15 @@ const CREATORS: Pick<MissionDef, 'id' | 'create'>[] = [
         update(f) {
           b.tick(f.dt);
           const fish = w.fish();
-          if (!done && fish && Math.hypot(fish.x - f.state.x, fish.y - f.state.y, fish.z - f.state.z) < Math.max(1.4, w.wingspan)) {
+          // Gros poisson : on l'attrape à moins de 2 m (ou une envergure).
+          if (!done && fish && Math.hypot(fish.x - f.state.x, fish.y - f.state.y, fish.z - f.state.z) < Math.max(2, w.wingspan)) {
             done = true;
             b.say('Attrapé ! 🐟');
           }
-          return b.status('mer-peche', 'La pêche', done ? 'Poisson attrapé !' : fish ? 'Un poisson saute… vite !' : 'Guette les poissons qui sautent', done);
+          const shadow = w.fishShadow?.();
+          b.aim(!done && shadow && !fish ? [shadow.x, 0, shadow.z] : null, 0); // flèche vers l'ombre
+          const msg = done ? 'Poisson attrapé !' : fish ? 'Il saute… attrape-le !' : shadow ? 'Une ombre sous l’eau : il va sauter 3 fois tout droit !' : 'Guette les ombres sous l’eau';
+          return b.status('mer-peche', 'La pêche', msg, done);
         },
         dispose: () => (ctl.boostFish(false), b.dispose()),
       };

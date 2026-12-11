@@ -58,7 +58,7 @@ Chaque oiseau a son **envergure réelle** (`wingspan` dans `catalog.ts`) : colib
 - Parc : le cerf caché ; le tour du lac en rase-mottes (< 3 m, sans toucher l'eau, chrono) ; suivre un chien 15 s.
 - Forêt : slalom de 10 anneaux entre les arbres (chrono) ; trouver le pic au son ; de la lisière au cœur sans dépasser 6 m (chrono) ; la chouette repère 3 sangliers de nuit.
 - Montagne : le sommet sans un battement d'ailes (chrono) ; survoler les 3 hardes ; le grand plongeon en moins de 20 s.
-- Bord de mer : attraper un poisson qui saute.
+- Bord de mer : **La pêche** — une ombre sombre avec un remous annonce un gros poisson (flèche « Indice » vers elle) ; 5 s plus tard, il fait 3 sauts lents (2,4 s chacun, 1,6 m de haut) alignés dans la même direction ; on l'attrape à moins de 2 m pendant un saut.
 - Bord de mer : **Les perles des crabes** (poisson rouge ou cincle) — 3 huîtres perlières au fond des tunnels et des culs-de-sac, gardées chacune par 2 crabes ; on ne prend la perle que quand l'huître est ouverte (2,5 s fermée, 4 s ouverte). Chronométrée.
 - Grand canyon : sortir du labyrinthe par l'arche cachée sans survoler les murs (chrono) ; trouver 3 lézards ; le tour de l'oasis par 4 portes (chrono).
 - Nuit étoilée : la chouette retrouve 5 hérissons ; suivre une chauve-souris 15 s.

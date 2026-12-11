@@ -728,6 +728,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
           animals: (sp) => f.find(sp),
           wild: () => w.list,
           fish: () => f.fish(),
+          fishShadow: () => f.fishShadow(),
           sea: sea ? { spots: sea.spots, addCrabs: sea.addCrabs } : undefined,
         },
         {

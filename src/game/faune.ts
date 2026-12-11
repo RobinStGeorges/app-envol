@@ -346,8 +346,10 @@ export interface Fauna {
   find(id: string): { x: number; y: number; z: number }[];
   /** Poisson en plein saut (ou null). */
   fish(): { x: number; y: number; z: number } | null;
-  /** Mission de pêche : sauts plus fréquents, plus hauts, devant l'animal. */
+  /** Mission de pêche : gros poisson annoncé par son ombre, 3 sauts lents dans la même direction. */
   boostFish(on: boolean): void;
+  /** Ombre du poisson qui va sauter (mission de pêche), ou null. */
+  fishShadow(): { x: number; z: number } | null;
   readonly animals: CritterState[];
 }
 
@@ -442,11 +444,31 @@ export function buildFauna(
   // --- Poisson qui saute de temps en temps
   let fish: { m: THREE.Mesh; x: number; z: number; yaw: number; t: number; wait: number } | null = null;
   if (plan.fish && world.wet) {
-    const m = ell(1, 0.05, 0.08, 0.22, decorId === 'mer' ? '#9ab0c0' : '#c08040', track, mats);
+    const m = ell(1, 0.05, 0.08, 0.22, decorId === 'mer' ? '#b8ccd8' : '#c08040', track, mats);
     m.visible = false;
     scene.add(m);
     fish = { m, x: 0, z: 0, yaw: 0, t: 0, wait: 3 };
   }
+  // Pêche : ombre sombre sous la surface, 5 s avant la série de sauts, puis entre deux sauts.
+  const shadowMat = track(new THREE.MeshBasicMaterial({ color: '#06131c', transparent: true, opacity: 0, depthWrite: false }));
+  const shadowGeo = track(new THREE.CircleGeometry(1, 20));
+  shadowGeo.rotateX(-Math.PI / 2);
+  const shadow = new THREE.Mesh(shadowGeo, shadowMat);
+  shadow.scale.set(0.7, 1, 1.5); // exagérée pour qu'on la repère de loin
+  shadow.renderOrder = 3;
+  shadow.visible = false;
+  // Rond clair qui s'élargit à la surface, au-dessus de l'ombre (on la voit même sur les récifs sombres).
+  const rippleMat = track(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false }));
+  const rippleGeo = track(new THREE.RingGeometry(0.85, 1, 32));
+  rippleGeo.rotateX(-Math.PI / 2);
+  const ripple = new THREE.Mesh(rippleGeo, rippleMat);
+  ripple.renderOrder = 4;
+  shadow.add(ripple);
+  ripple.position.y = 0.01;
+  if (fish) scene.add(shadow);
+  /** Série de la pêche : ombre (5 s), puis 3 sauts lents alignés, séparés par une courte plongée. */
+  const SERIE = { shadow: 5, jump: 2.4, dive: 0.9, jumps: 3, hop: 3.2, height: 1.6, scale: 2.6 };
+  let serie: { phase: 'ombre' | 'saut' | 'plonge' | 'repos'; t: number; k: number; x: number; z: number; yaw: number } = { phase: 'repos', t: 1.5, k: 0, x: 0, z: 0, yaw: 0 };
 
   // --- Papillons (jour) : petits groupes de deux ailes
   const wingGeo = track(new THREE.CircleGeometry(0.035, 5));
@@ -513,7 +535,16 @@ export function buildFauna(
     },
     boostFish(on) {
       fishBoost = on;
-      if (fish && on) fish.wait = Math.min(fish.wait, 1.5);
+      serie = { phase: 'repos', t: 1.5, k: 0, x: 0, z: 0, yaw: 0 };
+      if (fish) {
+        fish.t = 0;
+        fish.m.visible = false;
+        fish.m.scale.setScalar(on ? SERIE.scale : 1);
+      }
+      shadow.visible = false;
+    },
+    fishShadow() {
+      return shadow.visible && shadowMat.opacity > 0.05 ? { x: shadow.position.x, z: shadow.position.z } : null;
     },
     update(dt, camera, sky, player) {
       time += dt;
@@ -566,7 +597,68 @@ export function buildFauna(
         d.g.rotation.set(-tip, d.yaw, 0, 'YXZ');
         d.g.visible = Math.hypot(d.x - cam.x, d.z - cam.z) < 120;
       }
-      if (fish) {
+      if (fish && fishBoost) {
+        // Pêche : une série lisible. L'ombre prévient, puis le poisson saute 3 fois droit devant lui.
+        serie.t -= dt;
+        const L = SERIE.hop;
+        const wetAt = (x: number, z: number) => !!world.wet?.(x, z) && g(x, z) <= 0.01;
+        if (serie.phase === 'repos' && serie.t <= 0) {
+          camera.getWorldDirection(fwdV);
+          const ahead = Math.atan2(fwdV.z, fwdV.x);
+          for (let i = 0; i < 40; i++) {
+            const a = ahead + (rnd() - 0.5) * 0.8;
+            const rr = 12 + rnd() * 16;
+            const x = cam.x + Math.cos(a) * rr;
+            const z = cam.z + Math.sin(a) * rr;
+            const yaw = rnd() * 6.28;
+            // Les trois sauts (et l'ombre qui glisse entre eux) doivent rester dans l'eau.
+            let ok = true;
+            for (let j = 0; j <= SERIE.jumps * 1.4; j++) if (!wetAt(x - Math.sin(yaw) * L * j, z - Math.cos(yaw) * L * j)) ok = false;
+            if (ok) {
+              serie = { phase: 'ombre', t: SERIE.shadow, k: 0, x, z, yaw };
+              break;
+            }
+          }
+          if (serie.phase === 'repos') serie.t = 0.5;
+        }
+        const fx = -Math.sin(serie.yaw);
+        const fz = -Math.cos(serie.yaw);
+        if (serie.phase === 'ombre' || serie.phase === 'plonge') {
+          // L'ombre glisse lentement vers le point de saut, de plus en plus nette.
+          const total = serie.phase === 'ombre' ? SERIE.shadow : SERIE.dive;
+          const u = 1 - Math.max(0, serie.t) / total;
+          const sx = serie.x + fx * (serie.k * L - (1 - u) * 0.6);
+          const sz = serie.z + fz * (serie.k * L - (1 - u) * 0.6);
+          shadow.visible = true;
+          shadow.position.set(sx, 0.03, sz);
+          shadow.rotation.y = serie.yaw;
+          shadowMat.opacity = serie.phase === 'ombre' ? 0.3 + 0.4 * u + 0.08 * Math.sin(serie.t * 6) : 0.6;
+          // Remous : un rond qui grandit et s'efface, toutes les secondes (compensé de l'ellipse de l'ombre).
+          const w = (serie.t * 1.2) % 1;
+          ripple.scale.set((1.2 + (1 - w) * 1.6) / 0.7, 1, (1.2 + (1 - w) * 1.6) / 1.5);
+          rippleMat.opacity = 0.6 * w;
+          fish.m.visible = false;
+          if (serie.t <= 0) serie = { ...serie, phase: 'saut', t: SERIE.jump };
+        } else if (serie.phase === 'saut') {
+          const u = 1 - Math.max(0, serie.t) / SERIE.jump;
+          const d = (serie.k + u * 0.8) * L;
+          fish.m.visible = true;
+          fish.m.position.set(serie.x + fx * d, Math.sin(u * Math.PI) * SERIE.height, serie.z + fz * d);
+          fish.m.rotation.set((0.5 - u) * 2.2, serie.yaw, 0, 'YXZ');
+          fish.t = 1; // en l'air : attrapable
+          shadow.position.set(fish.m.position.x, 0.03, fish.m.position.z);
+          shadowMat.opacity = 0.35 * (1 - Math.sin(u * Math.PI) * 0.6);
+          rippleMat.opacity = 0;
+          if (serie.t <= 0) {
+            fish.t = 0;
+            fish.m.visible = false;
+            serie.k++;
+            serie = serie.k >= SERIE.jumps ? { ...serie, phase: 'repos', t: 3 + rnd() * 2 } : { ...serie, phase: 'plonge', t: SERIE.dive };
+            if (serie.phase === 'repos') shadow.visible = false;
+          }
+        }
+      } else if (fish) {
+        shadow.visible = false;
         fish.wait -= dt;
         if (fish.wait <= 0 && fish.t === 0) {
           // Nouveau saut, dans l'eau pas trop loin de la caméra (pêche : droit devant).
