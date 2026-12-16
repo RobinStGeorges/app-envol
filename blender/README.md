@@ -37,6 +37,22 @@ individuelles en géométrie 3D, ailes articulées sur squelette, plumage par co
     LOD=mobile python build_gypaete.py  # ~16 000 triangles
     SCALE=1.3 python render.py out/gypaete_pc.blend out/rendus_gypaete
 
+## Chouette hulotte (forme brune)
+
+- `hulotte.py` : couleurs (dessus brun roux marbré, dessous chamois strié, disque facial gris-roux à liseré sombre,
+  « sourcils » clairs en X), silhouette (corps trapu, très grosse tête ronde sans aigrettes, face aplatie), styles de
+  plumes (marbrées, striées, rémiges et rectrices barrées, scapulaires à tache blanche) ; même échelle que le gypaète
+- `build_hulotte.py` : ailes larges et arrondies (10 primaires, P7-P8 les plus longues ; 14 secondaires larges),
+  queue courte arrondie de 12 rectrices, disque facial dont les plumes rayonnent autour de chaque œil, grands yeux
+  noirs tournés vers l'avant, petit bec crochu jaune corne entouré de soies claires, pattes et doigts emplumés
+
+Avec Blender installé (sans le module `bpy` de pip) : `blender -b --python-use-system-env --python build_hulotte.py`,
+Pillow étant installé dans un dossier ajouté à `PYTHONPATH`.
+
+    LOD=pc python build_hulotte.py      # ~76 000 triangles, ~1 700 plumes de contour
+    LOD=mobile python build_hulotte.py  # ~18 000 triangles
+    SCALE=1.2 python render.py out/hulotte_pc.blend out/rendus_hulotte
+
 ## Chat tigré gris
 
 - `build_chat.py` : tronc, queue et cou en une peau continue (modificateur Skin + subdivision), une peau par
