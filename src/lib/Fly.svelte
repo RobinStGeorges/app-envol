@@ -11,7 +11,7 @@
   import { createInputHub } from './inputHub';
   import { watchPadButtons } from './padMenu';
   import TouchControls from './TouchControls.svelte';
-  import { useRealistic } from './settings';
+  import { qualityFor } from './settings';
   import { keyLabel, padLabel } from './keyLabels';
   import type { FlightMode } from '../game/flight';
   import { isPhone } from './device';
@@ -62,7 +62,9 @@
   let pauseTab = $state<PauseTab>('partie');
 
   // svelte-ignore state_referenced_locally
-  const realistic = useRealistic(settings, isPhone());
+  // svelte-ignore state_referenced_locally
+  const quality = qualityFor(settings, isPhone());
+  const realistic = quality === 'max';
   let slow = $state(false);
   let mode = $state<FlightMode>('fly');
   let toast = $state('');
@@ -120,11 +122,16 @@
           : `Au bout du fil · ${keyFor('flap')} (maintenu) remonter · ${keyFor('down')} descendre · gauche/droite élan · clic droit ou ${keyFor('land')} lâcher`;
       return walkHint
         ? touch
-          ? 'Glisse pour marcher, même sur les murs · 🕸️ tirer le fil vers où tu regardes · 🐾 sauter'
-          : `${keyFor('up')} marcher (murs, plafond…) · ${keyFor('hover')} courir · clic droit ou ${keyFor('land')} tirer le fil · ${keyFor('flap')} sauter`
+          ? 'Glisse à gauche pour marcher, même sur les murs · à droite pour viser (⊕) · 🕸️ tirer le fil · 🐾 sauter'
+          : `${keyFor('up')} marcher (murs, plafond…) · souris : viser (⊕) · clic droit ou ${keyFor('land')} tirer le fil · ${keyFor('flap')} sauter`
         : '';
     }
-    if (bird.walker) return walkHint ? (coarse && !padConnected ? 'Glisse pour marcher · 🏃 marche/course · 🐾 sauter' : `${keyFor('up')} marcher · ${keyFor('hover')} courir · ${keyFor('flap')} sauter`) : '';
+    if (bird.walker)
+      return walkHint
+        ? coarse && !padConnected
+          ? `Glisse à gauche pour marcher · à droite pour regarder · 🏃 marche/course · ${bird.human ? '⤴️' : '🐾'} sauter`
+          : `${keyFor('up')} marcher · ${keyFor('hover')} courir · ${keyFor('flap')} sauter · souris : regarder (clic pour la capturer)`
+        : '';
     if (coarse && !padConnected) {
       if (mode === 'perched') return 'Posé · glisse vers le haut pour sautiller · 🪽 ou ⬆️ pour repartir';
       if (mode === 'hover') return 'Sur place · haut/bas pour monter ou descendre · gauche/droite pour pivoter';
@@ -155,6 +162,8 @@
         : String(Math.round(altitude)),
   );
   let underwater = $state(false);
+  /** Araignée : point visé par le fil (fraction de l'écran). */
+  let aim = $state<{ x: number; y: number } | null>(null);
   let diveFrames = $state(0); // le plongeur voit l'aide pendant ses ~10 premières secondes sous l'eau
   let padConnected = $state(false);
   let portrait = $state(false);
@@ -228,6 +237,8 @@
     }
     // Les commandes tactiles sont cachées pendant la pause : aucun doigt ne doit rester « appuyé ».
     if (p) {
+      hub.releaseMouse();
+      hub.setTouchLook([0, 0]);
       hub.setTouch(NEUTRAL);
       hub.setTouchFlap(false);
       hub.setTouchHover(false);
@@ -282,7 +293,8 @@
       decor,
       readControls,
       realistic,
-      detail: isPhone() ? 'mobile' : 'pc',
+      quality,
+      detail: isPhone() || quality === 'bas' ? 'mobile' : 'pc',
       camera: settings.camera,
       speed: settings.speed,
       monde: settings.monde,
@@ -290,6 +302,7 @@
       onSky: (sk) => ambiance?.setSky(sk.daylight, sk.rain),
       onMission,
       onSfx: (e) => ambiance?.sfx(e),
+      onAim: (p) => (aim = p),
       onHum: (l) => ambiance?.setHum(l),
       onNotice: (t) => {
         showToast(t);
@@ -309,7 +322,7 @@
       },
       onFps: (fps) => {
         // Trois mesures de suite sous 24 images/s en mode réaliste : on propose le mode standard.
-        slowCount = realistic && fps < 24 ? slowCount + 1 : 0;
+        slowCount = quality !== 'bas' && fps < 24 ? slowCount + 1 : 0;
         if (slowCount >= 3) slow = true;
       },
     })
@@ -339,9 +352,24 @@
     );
 
     const onKey = (e: KeyboardEvent) => {
-      // Échap met toujours en pause (même si la touche de pause a été changée ou effacée).
+      // Échap met toujours en pause (même si la touche de pause a été changée ou effacée). Souris capturée :
+      // Échap la rend et met déjà en pause (pointerlockchange) ; on n'enlève pas la pause aussitôt.
+      if (e.code === 'Escape' && paused && performance.now() - unlockedAt < 400) return;
       if (e.code === 'Escape' || keyHas(settings.bindings, 'pause', e.code)) setPaused(!paused);
     };
+    // La souris capturée (vue libre) est rendue par Échap : le jeu se met en pause, comme dans les jeux sur PC.
+    let wasLocked = false;
+    let unlockedAt = -1e9;
+    const onLock = () => {
+      const now = document.pointerLockElement === canvas;
+      if (wasLocked && !now) {
+        unlockedAt = performance.now();
+        if (!paused) setPaused(true);
+      }
+      wasLocked = now;
+    };
+    hub.setOptions({ lookElement: canvas });
+    document.addEventListener('pointerlockchange', onLock);
     const onVis = () => {
       if (document.hidden) setPaused(true);
       ambiance?.setHidden(document.hidden);
@@ -356,6 +384,7 @@
       alive = false;
       stopPad();
       window.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerlockchange', onLock);
       window.removeEventListener('resize', checkOrient);
       document.removeEventListener('visibilitychange', onVis);
       hub.dispose();
@@ -379,6 +408,7 @@
 <div class="fly">
   <canvas bind:this={canvas}></canvas>
   {#if underwater}<div class="sous-eau" aria-hidden="true"></div>{/if}
+  {#if aim && !paused && !loading}<div class="viseur" aria-hidden="true" style:left="{aim.x * 100}%" style:top="{aim.y * 100}%"></div>{/if}
 
   {#if error}
     <div class="overlay">
@@ -443,7 +473,7 @@
 
 
     {#if loading}
-      <div class="overlay"><p class="loading">{decor.model ? 'Chargement de la maison…' : realistic ? 'Préparation du décor réaliste…' : bird.climber ? "L'araignée arrive…" : bird.walker ? 'Le chat arrive…' : 'Préparation du vol…'}</p></div>
+      <div class="overlay"><p class="loading">{decor.model ? 'Chargement de la maison…' : realistic ? 'Préparation du décor réaliste…' : bird.climber ? "L'araignée arrive…" : bird.human ? `${bird.name} arrive…` : bird.walker ? 'Le chat arrive…' : 'Préparation du vol…'}</p></div>
     {/if}
 
     {#if coarse && !paused}
@@ -451,7 +481,9 @@
         invertY={settings.invertY}
         canHover={!!bird.canHover || bird.swimmer === 'poisson'}
         walker={!!bird.walker}
+        human={!!bird.human}
         climber={!!bird.climber}
+        onlook={(v) => hub.setTouchLook(v)}
         perched={mode === 'perched'}
         onstick={(c) => hub.setTouch(c)}
         onflap={(on) => hub.setTouchFlap(on)}
@@ -463,7 +495,7 @@
     {#if slow && !paused}
       <div class="slow">
         <span>Ça rame un peu ?</span>
-        <button class="fc-btn" onclick={() => onstandard?.()}>Graphismes standard</button>
+        <button class="fc-btn" onclick={() => onstandard?.()}>{realistic ? 'Qualité normale' : 'Qualité basse'}</button>
         <button class="fc-btn" aria-label="Fermer" onclick={() => ((slow = false), (slowCount = -1000))}>✕</button>
       </div>
     {/if}
@@ -520,6 +552,26 @@
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
+  }
+  .viseur {
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    margin: -11px 0 0 -11px;
+    border: 2px solid rgba(255, 255, 255, 0.85);
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+  }
+  .viseur::after {
+    content: '';
+    position: absolute;
+    left: 8px;
+    top: 8px;
+    width: 2px;
+    height: 2px;
+    border-radius: 50%;
+    background: #fff;
   }
   canvas {
     width: 100%;

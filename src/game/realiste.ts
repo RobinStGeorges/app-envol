@@ -3,6 +3,8 @@
 // Ce module (et ez-tree, ~4 Mo de textures d'écorce et de feuilles) n'est chargé qu'en mode réaliste.
 import { addStrata } from './canyon';
 import * as THREE from 'three';
+import { addMatieres, loadMatieres, type Matiere } from './matieres';
+import { assetUrl } from '../lib/assets';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -38,6 +40,8 @@ export interface RealisticFx {
   setPixelRatio(pr: number): void;
   /** Caméra sous l'eau : ciel et nuages cachés (on voit la surface d'en dessous). */
   setUnderwater(on: boolean): void;
+  /** Passe en PBR ce qui a été ajouté après coup (animaux du décor, repères de mission). */
+  adopt(root: THREE.Object3D): void;
   dispose(): void;
 }
 
@@ -63,7 +67,7 @@ const MOODS: Record<string, Mood> = {
   montagne: { elevation: 42, azimuth: 200, turbidity: 3, fog: 0.0016, exposure: 0.85, grass: { base: '#3b5a22', tip: '#a3b866', density: 0.6 }, snowAbove: 48 },
   mer: { elevation: 16, azimuth: 250, turbidity: 4, fog: 0.0022, exposure: 0.8, grass: { base: '#5c6a2c', tip: '#c9c07a', density: 0.45 }, sandBelow: 3.2 },
   nuit: { elevation: 35, azimuth: 140, turbidity: 2, fog: 0.0035, exposure: 1.4, grass: { base: '#0f1f12', tip: '#2f4a2c', density: 0.8 } },
-  maison: { elevation: 40, azimuth: 165, turbidity: 2.5, fog: 0.004, exposure: 0.7, grass: { base: '#2f5a1c', tip: '#8fbf4a', density: 1 } },
+  maison: { elevation: 40, azimuth: 165, turbidity: 2.5, fog: 0.004, exposure: 0.47, grass: { base: '#2f5a1c', tip: '#8fbf4a', density: 1 } },
   canyon: { elevation: 48, azimuth: 215, turbidity: 3.5, fog: 0.0019, exposure: 0.8, grass: { base: '#3e6a22', tip: '#9fc05a', density: 0.6 }, desert: true },
 };
 
@@ -74,7 +78,7 @@ const TREES: Record<string, { conifer: string[]; leafy: string[] }> = {
   montagne: { conifer: ['Pine Medium', 'Pine Small'], leafy: ['Aspen Small'] },
   mer: { conifer: ['Pine Small'], leafy: ['Bush 1', 'Bush 2'] },
   nuit: { conifer: ['Pine Medium'], leafy: ['Oak Medium', 'Ash Medium'] },
-  maison: { conifer: ['Pine Medium'], leafy: ['Oak Medium', 'Ash Medium', 'Aspen Medium'] },
+  maison: { conifer: ['Pine Medium'], leafy: ['Oak Medium', 'Ash Medium'] }, // trembles dorés : pas dans un jardin en été
   canyon: { conifer: [], leafy: [] }, // cactus et palmiers : construits par canyon.ts
 };
 const TREE_HEIGHT = { conifer: 11, leafy: 9 };
@@ -177,11 +181,16 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
   const tDirt = tex('terre.jpg', true);
   const tDirtN = tex('terre-normale.jpg', false);
 
+  const converted = new Map<THREE.Material, THREE.Material>();
   const toStandard = (m: THREE.Material, smooth: boolean): THREE.Material => {
     const lm = m as THREE.MeshLambertMaterial;
     if (!(lm as unknown as { isMeshLambertMaterial?: boolean }).isMeshLambertMaterial) return m;
+    const done = converted.get(m);
+    if (done) return done;
+    // Couleurs de sommets (animaux, personnages, feuillage) : léger reflet de velours (tissu, pelage, feuilles).
+    const Mat = lm.vertexColors ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
     const s = track(
-      new THREE.MeshStandardMaterial({
+      new Mat({
         color: lm.color,
         map: lm.map,
         roughness: 0.85,
@@ -194,6 +203,20 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
         alphaTest: lm.alphaTest,
       }),
     );
+    // Shaders ajoutés (vent du feuillage, grain de détail) : gardés (mêmes points d'insertion en PBR).
+    if (lm.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) {
+      s.onBeforeCompile = lm.onBeforeCompile;
+      s.customProgramCacheKey = () => `pbr|${lm.customProgramCacheKey()}`;
+    }
+    // Couleurs de sommets (animaux, personnages, feuillage) : un peu moins mat que le reste.
+    if (lm.vertexColors) {
+      const ph = s as THREE.MeshPhysicalMaterial;
+      ph.roughness = 0.8;
+      ph.sheen = 0.25;
+      ph.sheenRoughness = 0.8;
+      ph.sheenColor.set('#ffffff');
+    }
+    converted.set(m, s);
     return s;
   };
   // Oiseau : lisse, ombre portée.
@@ -220,6 +243,23 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
     m.castShadow = !mm.transparent;
     m.receiveShadow = true;
   });
+
+  // ---------- Maison : vraies matières (crépi, tuiles, bois, dalles, enrobé, gazon) ----------
+  if (d.model === 'maison') {
+    const textures = loadMatieres(import.meta.env.BASE_URL, renderer, track, (p) => assetUrl(p.replace(import.meta.env.BASE_URL, '')));
+    const byName: Record<string, Matiere | null> = { Tuiles: 'tuiles', Crepi_facade: 'crepi', Soubassement: 'crepi', Volets_persiennes: 'bois', Store_zebre: null };
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || !m.userData.maquette) return;
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+        const sm = mat as THREE.MeshStandardMaterial;
+        if (!sm.isMeshStandardMaterial || sm.transparent || sm.userData.matieres) continue;
+        const name = sm.name in byName ? sm.name : '';
+        if (name && byName[name] === null) continue;
+        addMatieres(sm, { textures, force: name ? byName[name] : null, house: [-0.3, -0.3, 7.5, 9.7] });
+      }
+    });
+  }
 
   // ---------- Sol : herbe, terre, roche, sable, neige selon la pente et l'altitude ----------
   const groundMat = track(
@@ -335,7 +375,8 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
     const rnd = mulberry32(seedOf(d.id) ^ 0x7ee5);
     for (const p of list) {
       if (p.kind === 'rock') continue;
-      const names = kinds[p.kind];
+      // Arbustes (maison) : buissons d'ez-tree.
+      const names = p.kind === 'bush' ? ['Bush 1', 'Bush 2', 'Bush 3'] : kinds[p.kind];
       const name = names[Math.floor(rnd() * names.length)];
       (groups.get(name) ?? groups.set(name, []).get(name)!).push(p);
     }
@@ -399,7 +440,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
         const q = new THREE.Quaternion();
         const up = new THREE.Vector3(0, 1, 0);
         ps.forEach((p, i) => {
-          const k = (target * (0.75 + (p.s - 0.7) * 0.4)) / h;
+          const k = (p.h ?? target * (0.75 + (p.s - 0.7) * 0.4)) / h;
           q.setFromAxisAngle(up, p.rot);
           m4.compose(new THREE.Vector3(p.x, p.y - box.min.y * k - 0.05, p.z), q, new THREE.Vector3(k, k, k));
           inst.setMatrixAt(i, m4);
@@ -497,7 +538,11 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
   gtao.updateGtaoMaterial({ radius: Math.min(2, Math.max(0.12, ctx.wingspan * 1.2)), distanceExponent: 1, thickness: 1, scale: 1 });
   gtao.blendIntensity = 0.9;
   // Dans la maison, l'occlusion noircit les petits objets (ampoules) et bruite les arêtes : désactivée.
-  gtao.enabled = !d.model;
+  // Dans la maison : rayon court (pieds des murs, dessous des arbres) ; sans quoi les petits objets noircissent.
+  if (d.model) {
+    gtao.updateGtaoMaterial({ radius: Math.min(0.6, Math.max(0.12, ctx.wingspan * 1.2)), distanceExponent: 1.5, thickness: 0.6, scale: 1 });
+    gtao.blendIntensity = 0.65;
+  }
   composer.addPass(gtao);
   // Halo léger, seulement sur les zones vraiment très lumineuses (soleil, reflets).
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), night ? 0.3 : 0.12, 0.4, night ? 0.9 : 6);
@@ -578,6 +623,19 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
     },
     setPixelRatio(pr) {
       composer.setPixelRatio(pr);
+    },
+    adopt(root) {
+      root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || m.userData.pbr) return;
+        m.userData.pbr = true;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        if (!mats.some((x) => (x as THREE.MeshLambertMaterial).isMeshLambertMaterial)) return;
+        m.material = Array.isArray(m.material) ? m.material.map((x) => toStandard(x, true)) : toStandard(m.material, true);
+        const mm = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshStandardMaterial;
+        m.castShadow = !mm.transparent;
+        m.receiveShadow = true;
+      });
     },
     setUnderwater(on) {
       if (sky) sky.visible = !on;
@@ -697,10 +755,18 @@ function buildGrass(
       const h = 0.18 + rnd() * rnd() * 0.42;
       const rot = rnd() * Math.PI;
       const lean = rnd();
-      if (world.noGrass?.(x, z)) continue;
-      const y = world.groundAt(x, z);
-      // Pas d'herbe sur les pentes raides (roche) ni sous la neige.
-      if (Math.abs(world.groundAt(x + 0.6, z) - y) > 0.45 || Math.abs(world.groundAt(x, z + 0.6) - y) > 0.45) continue;
+      let y: number;
+      if (world.grassAt) {
+        // Carte maison : seulement sur les pelouses de la maquette, à leur hauteur.
+        const gy = world.grassAt(x, z);
+        if (gy === null) continue;
+        y = gy;
+      } else {
+        if (world.noGrass?.(x, z)) continue;
+        y = world.groundAt(x, z);
+        // Pas d'herbe sur les pentes raides (roche) ni sous la neige.
+        if (Math.abs(world.groundAt(x + 0.6, z) - y) > 0.45 || Math.abs(world.groundAt(x, z + 0.6) - y) > 0.45) continue;
+      }
       if (mood.snowAbove && y > mood.snowAbove - 6) continue;
       if (mood.sandBelow && y < mood.sandBelow) continue;
       q.setFromAxisAngle(up, rot);

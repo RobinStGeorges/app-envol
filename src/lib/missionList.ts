@@ -2,7 +2,7 @@
 // débloque. Le menu d'accueil et le choix de l'animal n'ont besoin que de ça ; le code des missions
 // (repères dans la scène, suivi) est dans game/missions.ts, chargé avec le jeu.
 //
-// Progression : on commence avec la mésange et le chat ; chaque animal se débloque en réussissant une
+// Progression : on commence avec la mésange, le chat, Robin et Justine ; chaque animal se débloque en réussissant une
 // mission (par exemple, le chat qui va du jardin au grenier débloque l'araignée).
 import type { MissionRecord } from './missions';
 
@@ -47,7 +47,7 @@ export const missionsFor = (decor: string) => MISSION_INFO.filter((m) => m.decor
 export const missionInfo = (id: string) => MISSION_INFO.find((m) => m.id === id);
 
 /** Animaux disponibles dès le début. */
-export const STARTERS = ['mesange', 'chat'];
+export const STARTERS = ['mesange', 'chat', 'robin', 'justine'];
 
 /** La mission qui débloque cet animal (aucune pour les animaux de départ). */
 export const unlockMission = (birdId: string) => MISSION_INFO.find((m) => m.unlocks === birdId);

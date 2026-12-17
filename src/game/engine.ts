@@ -34,6 +34,8 @@ export interface EngineOptions {
   readControls: () => Controls;
   /** Graphismes réalistes (PC) : ciel, ombres, PBR, vrais arbres, herbe, post-traitement. */
   realistic?: boolean;
+  /** Qualité des graphismes : bas (léger, sans ombres), normal (ombres du soleil, décor détaillé), max (= réaliste). */
+  quality?: 'bas' | 'normal' | 'max';
   /** Niveau de détail des oiseaux modélisés : 'pc' (~57 000 triangles) ou 'mobile' (~17 000). */
   detail?: 'pc' | 'mobile';
   /** Images par seconde mesurées (toutes les 2 s environ). */
@@ -57,6 +59,8 @@ export interface EngineOptions {
   onMission?: (s: MissionStatus | null) => void;
   /** Reçoit l'heure et la météo environ une fois par seconde (sons). */
   onSky?: (s: SkyState) => void;
+  /** Araignée : point visé par le fil, en fraction de l'écran (0..1 depuis le haut à gauche), null s'il n'y a rien à viser. */
+  onAim?: (p: { x: number; y: number } | null) => void;
   /** Facultatif : reçoit l'état à chaque image (HUD, sons, vibrations…). */
   onFrame?: (s: FlightState, aboveGround: number) => void;
 }
@@ -94,6 +98,20 @@ export function pixelRatioFor(r: Resolution, devicePixelRatio: number): number {
   return Math.max(0.5, full * (r === 'haute' ? 1 : r === 'moyenne' ? 0.75 : 0.5));
 }
 
+/** Vue libre : vitesse de rotation maximale (rad/s, joystick et stick) et limites de hauteur (rad). */
+export const LOOK = { rateYaw: 2.6, ratePitch: 1.8, minPitch: -1.1, maxPitch: 1.2, mouse: 0.0028 };
+
+/**
+ * Vitesse de retour de la caméra derrière l'animal (1/s, 0 = elle reste où on l'a mise). Pure, testée.
+ * Araignée : jamais (on vise avec la vue). En vol ou à la nage : retour après 1,5 s sans toucher à la vue.
+ * Au sol (chat, humains, oiseau posé) : la vue reste à l'arrêt, revient doucement quand on avance.
+ */
+export function orbitReturn(idle: number, mode: string, speed: number, a: { climber?: boolean; walker?: boolean }): number {
+  if (a.climber || idle < 1.5) return 0;
+  if (mode === 'fly' || mode === 'swim' || mode === 'landing' || (mode === 'hover' && !a.walker)) return 2.5;
+  return speed > 0.3 ? 1.2 : 0;
+}
+
 /** Réglages de caméra et de collision qui dépendent de la taille de l'oiseau (fonction pure, testée). */
 export function cameraFor(wingspan: number) {
   const w = Math.max(0.05, wingspan);
@@ -110,10 +128,103 @@ export function cameraFor(wingspan: number) {
   };
 }
 
+/**
+ * Ombres du soleil en qualité normale : une carte d'ombre qui suit le joueur (carré de 70 m sur PC, 46 m sur
+ * téléphone), recalée sur la grille de ses pixels pour que les ombres ne scintillent pas en se déplaçant.
+ * `flag` marque ce qui porte et reçoit les ombres (à rappeler quand des animaux ou des repères apparaissent).
+ */
+export function setupShadows(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  o: { mobile: boolean; ground: THREE.Mesh[]; water: THREE.Mesh | null },
+) {
+  let sun: THREE.DirectionalLight | null = null;
+  scene.traverse((x) => {
+    const l = x as THREE.DirectionalLight;
+    if (!sun && l.isDirectionalLight) sun = l;
+  });
+  const light = sun as THREE.DirectionalLight | null;
+  if (!light) return null;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  const size = o.mobile ? 1024 : 2048;
+  const half = o.mobile ? 23 : 35;
+  light.castShadow = true;
+  light.shadow.mapSize.set(size, size);
+  const sc = light.shadow.camera;
+  sc.left = -half;
+  sc.right = half;
+  sc.top = half;
+  sc.bottom = -half;
+  sc.near = 1;
+  sc.far = 500;
+  sc.updateProjectionMatrix();
+  light.shadow.bias = -0.0004;
+  light.shadow.normalBias = 0.03;
+  light.shadow.radius = 2;
+  scene.add(light.target);
+  const ground = new Set<THREE.Object3D>(o.ground);
+  if (o.water) ground.add(o.water);
+  const dir = new THREE.Vector3();
+  const lx = new THREE.Vector3();
+  const ly = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  const texel = (2 * half) / size;
+  const placed = new THREE.Vector3(1e9, 0, 0);
+  return {
+    flag(root: THREE.Object3D) {
+      root.traverse((x) => {
+        const m = x as THREE.Mesh;
+        if (!m.isMesh || m.userData.shadowDone) return;
+        m.userData.shadowDone = true;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        const see = mats.every((q) => q && !q.transparent && (q as THREE.MeshBasicMaterial).type !== 'MeshBasicMaterial' && q.type !== 'ShaderMaterial');
+        if (!see) return;
+        m.receiveShadow = true;
+        if (ground.has(m)) return;
+        if (m.userData.keepShadow !== undefined) {
+          // L'animal joué : toujours son ombre, même minuscule (pas les coques de fourrure).
+          m.castShadow = !!m.userData.keepShadow;
+          return;
+        }
+        const inst = (m as THREE.InstancedMesh).isInstancedMesh;
+        if (inst) {
+          // Petits objets répétés de la maquette (meubles, pots, piquets…) : pas d'ombre sur téléphone.
+          m.castShadow = !o.mobile && !m.userData.noShadow;
+          return;
+        }
+        if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+        const r = (m.geometry.boundingSphere?.radius ?? 0) * Math.max(m.scale.x, m.scale.y, m.scale.z);
+        // Ciel, horizon, très grands plans : ni ombre portée, ni coût ; menus objets : pas sur téléphone.
+        if (r < 400 && r > (o.mobile ? 0.25 : 0.05)) m.castShadow = !m.userData.noShadow;
+        else if (r <= (o.mobile ? 0.25 : 0.05) && m.castShadow) m.castShadow = false;
+      });
+    },
+    /** Recentre la carte d'ombre sur le joueur (le ciel vient de placer le soleil, centré sur l'origine). */
+    follow(x: number, y: number, z: number) {
+      // Le ciel replace le soleil autour de l'origine quand l'heure tourne ; sinon il est resté où on l'a mis.
+      if (light.position.distanceToSquared(placed) > 1e-8) dir.copy(light.position).normalize();
+      // Repère de la lumière : on arrondit le centre à la taille d'un pixel d'ombre, dans le plan de la carte.
+      lx.set(-dir.z, 0, dir.x).normalize();
+      if (lx.lengthSq() < 1e-6) lx.set(1, 0, 0);
+      ly.crossVectors(dir, lx).normalize();
+      c.set(x, y, z);
+      const a = Math.round(c.dot(lx) / texel) * texel - c.dot(lx);
+      const b = Math.round(c.dot(ly) / texel) * texel - c.dot(ly);
+      c.addScaledVector(lx, a).addScaledVector(ly, b);
+      light.target.position.copy(c);
+      light.position.copy(c).addScaledVector(dir, 200);
+      placed.copy(light.position);
+      light.target.updateMatrixWorld();
+    },
+  };
+}
+
 export async function startEngine(o: EngineOptions): Promise<Engine> {
   const scene = new THREE.Scene();
   const realistic = !!o.realistic;
-  const props = { props: !realistic, mobile: o.detail === 'mobile' };
+  const quality = o.quality ?? (realistic ? 'max' : 'normal');
+  const props = { props: !realistic, mobile: o.detail === 'mobile', quality };
   let world: WorldInfo;
   if (o.decor.model === 'maison') {
     // Chargé à la demande : le modèle de la maison (~700 Ko) n'est téléchargé que pour cette carte.
@@ -129,7 +240,12 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
 
   // Chat : caméra cadrée sur un animal bas et compact (comme un oiseau de ~20 cm), collisions à sa vraie taille.
   const climber = !!o.bird.climber;
-  const base = climber
+  const human = !!o.bird.human;
+  const humanH = o.bird.height ?? 1.8;
+  const base: { back: number; up: number; fov: number; near: number; radius: number; spawnAbove: number; pivot?: number } = human
+    ? // Humain : caméra derrière l'épaule, visée à hauteur de poitrine ; collisions : pied de 28 cm (+ tronc, voir plus bas).
+      { back: humanH * 1.35, up: 0.4, fov: 62, near: 0.05, radius: 0.15 * humanH, spawnAbove: 0, pivot: humanH * 0.74 - 0.15 * humanH }
+    : climber
     ? // Araignée : caméra tout près (le monde est immense), corps à 9 mm de la surface.
       { back: 0.12, up: 0.04, fov: 74, near: 0.006, radius: 0.009, spawnAbove: 0 }
     : o.bird.walker
@@ -154,7 +270,10 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   // Oiseau : modèle détaillé (Blender) s'il existe, sinon oiseau construit en code.
   let bird: BirdModel;
   let spider: SpiderModel | null = null;
-  if (climber) {
+  if (human) {
+    const { buildHuman } = await import('./humain');
+    bird = buildHuman(o.bird, cam.radius);
+  } else if (climber) {
     const sm = buildSpider(o.bird.wingspan);
     spider = sm;
     bird = { root: sm.root, animate: () => {}, dispose: () => sm.dispose() };
@@ -180,6 +299,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     }
   }
   bird.root.rotation.order = 'YXZ';
+  // L'animal joué porte toujours son ombre (sauf les coques de fourrure du chat, une seule suffit).
+  bird.root.traverse((x) => (x.userData.keepShadow = !x.name.includes('coque')));
   scene.add(bird.root);
 
   // Mode réaliste : module chargé à la demande (il embarque ez-tree et ses textures, ~4 Mo).
@@ -241,6 +362,11 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   // Animaux : selon le réglage « Animaux sauvages » ; une mission qui en a besoin les fait venir.
   let wild = monde.faune ? makeWild() : null;
   let fauna = monde.faune ? makeFauna() : null;
+
+  // ---------- Ombres du soleil (qualité normale ; le mode réaliste a les siennes) ----------
+  const shadows = !realistic && quality === 'normal' ? setupShadows(renderer, scene, { mobile, ground: world.ground, water: world.water }) : null;
+  shadows?.flag(scene);
+  fx?.adopt(scene);
   let skyTick = 0;
   // Bord de mer : fonds marins (algues, coraux, bancs de poissons, crabes).
   const sea =
@@ -326,6 +452,30 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     return null;
   };
 
+  // Humain : en plus de la sphère des pieds, deux sphères le long du tronc (hanches, épaules). Elles ne font que
+  // repousser sur les côtés (on ne passe plus à travers une table ou sous un plan de travail) ou vers le bas
+  // (tête contre un plafond bas) : ce sont les pieds qui portent le personnage.
+  const humanCollide =
+    human && colliders
+      ? (q: { x: number; y: number; z: number }, r: number) => {
+          const feet = colliders.resolve(q, r);
+          const pos = { ...feet.pos };
+          let hit = feet.hit;
+          for (const h of [0.33, 0.62]) {
+            const above = h * humanH;
+            const top = colliders.resolve({ x: pos.x, y: pos.y + above, z: pos.z }, r * 0.95);
+            if (!top.hit) continue;
+            const dx = top.pos.x - pos.x, dz = top.pos.z - pos.z, dy = top.pos.y - (pos.y + above);
+            if (dy < 0 && -dy > Math.hypot(dx, dz)) pos.y += dy;
+            else {
+              pos.x = top.pos.x;
+              pos.z = top.pos.z;
+            }
+            hit = true;
+          }
+          return { pos, hit, onTop: feet.onTop };
+        }
+      : undefined;
   const params = {
     cruise: o.bird.speed * (o.speed?.cruise ?? 1),
     maxFactor: o.speed?.max ?? 2.2,
@@ -336,7 +486,10 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     centerZ: world.centerZ,
     ceiling: world.ceiling,
     radius: cam.radius,
-    collide: colliders ? colliders.resolve : undefined,
+    collide: humanCollide ?? (colliders ? colliders.resolve : undefined),
+    walkTune: human
+      ? { run: 3.2, back: 0.5, jump: 0.45, runJump: 0.55, stepUp: 0.24, strideWalk: humanH * 0.8, strideRun: humanH * 1.6 }
+      : undefined,
     canHover: !!o.bird.canHover,
     wingspan: o.bird.wingspan,
     flapRate: o.bird.flapRate ?? 1,
@@ -405,6 +558,13 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const probe = { x: 0, y: 0, z: 0 };
   const camUp = new THREE.Vector3(0, 1, 0);
   const upTarget = new THREE.Vector3();
+  // Vue libre (souris, moitié droite de l'écran tactile, stick droit) : rotation de la caméra autour de l'animal.
+  const orbit = { yaw: 0, pitch: 0, idle: 99 };
+  const ovF = new THREE.Vector3();
+  const ovU = new THREE.Vector3();
+  const ovR = new THREE.Vector3();
+  const aimProj = new THREE.Vector3();
+  let aimKey = '';
   const placeCamera = (dt: number, snap = false) => {
     // Caméra derrière l'oiseau, dans son repère : en vol elle suit l'assiette (looping compris, la tête en bas avec lui).
     const p = state.mode === 'fly' || state.mode === 'swim' ? state.pitch : 0;
@@ -416,12 +576,23 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       [fx, fy, fz] = state.sf;
       [ux, uy, uz] = state.sn;
     }
-    target.set(state.x - fx * cam.back + ux * cam.up, state.y - fy * cam.back + uy * cam.up, state.z - fz * cam.back + uz * cam.up);
+    if (orbit.yaw || orbit.pitch) {
+      ovU.set(ux, uy, uz);
+      ovF.set(fx, fy, fz).applyAxisAngle(ovU, orbit.yaw);
+      ovR.crossVectors(ovF, ovU).normalize();
+      ovF.applyAxisAngle(ovR, orbit.pitch);
+      fx = ovF.x;
+      fy = ovF.y;
+      fz = ovF.z;
+    }
+    // Point suivi : le centre de l'animal, ou la poitrine d'un humain (plus haut que la sphère des pieds).
+    const ox = state.x, oy = state.y + (base.pivot ?? 0), oz = state.z;
+    target.set(ox - fx * cam.back + ux * cam.up, oy - fy * cam.back + uy * cam.up, oz - fz * cam.back + uz * cam.up);
     // Araignée : si un mur est derrière elle (elle vient de passer une arête), la caméra passe au-dessus d'elle,
     // le long de sa normale, plutôt que de se coller contre elle.
     if (climber && colliders && colliders.blocked(target, cam.near * 1.1)) {
       const d = Math.hypot(cam.back, cam.up);
-      target.set(state.x - fx * d * 0.35 + ux * d * 0.95, state.y - fy * d * 0.35 + uy * d * 0.95, state.z - fz * d * 0.35 + uz * d * 0.95);
+      target.set(ox - fx * d * 0.35 + ux * d * 0.95, oy - fy * d * 0.35 + uy * d * 0.95, oz - fz * d * 0.35 + uz * d * 0.95);
     }
     // Pas de caméra à travers les murs : on la rapproche de l'oiseau jusqu'au premier obstacle.
     const camBlocked = (q: { x: number; y: number; z: number }, r: number) => !!colliders?.blocked(q, r) || (state.mode === 'swim' && !!sea?.field.hit(q.x, q.y, q.z, r));
@@ -429,12 +600,12 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       const steps = 8;
       for (let i = 1; i <= steps; i++) {
         const k = i / steps;
-        probe.x = state.x + (target.x - state.x) * k;
-        probe.y = state.y + (target.y - state.y) * k;
-        probe.z = state.z + (target.z - state.z) * k;
+        probe.x = ox + (target.x - ox) * k;
+        probe.y = oy + (target.y - oy) * k;
+        probe.z = oz + (target.z - oz) * k;
         if (camBlocked(probe, climber ? cam.near * 1.1 : cam.near * 2 + 0.01)) {
           const kk = Math.max(0, (i - 1) / steps);
-          target.set(state.x + (target.x - state.x) * kk, state.y + (target.y - state.y) * kk, state.z + (target.z - state.z) * kk);
+          target.set(ox + (target.x - ox) * kk, oy + (target.y - oy) * kk, oz + (target.z - oz) * kk);
           snap = true;
           break;
         }
@@ -443,12 +614,12 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     // Sous l'eau, la caméra peut descendre jusqu'au fond.
     const minY = (state.mode === 'swim' && world.seabed ? world.seabed(target.x, target.z) : groundAt(target.x, target.z)) + cam.near * 3;
     if (target.y < minY) target.y = minY;
-    look.set(state.x + fx * base.back + ux * cam.up * 0.4, state.y + fy * base.back + uy * cam.up * 0.4, state.z + fz * base.back + uz * cam.up * 0.4);
+    look.set(ox + fx * base.back + ux * cam.up * 0.4, oy + fy * base.back + uy * cam.up * 0.4, oz + fz * base.back + uz * cam.up * 0.4);
     upTarget.set(ux, uy, uz);
     // On lisse le décalage caméra → oiseau (pas la position absolue) : sinon le retard grandit avec la vitesse,
     // invisible pour un gypaète mais énorme pour une mésange de 19 cm.
     const t = snap ? 1 : 1 - Math.exp(-dt * 6);
-    camPos.lerp(target.sub(birdPos.set(state.x, state.y, state.z)), t);
+    camPos.lerp(target.sub(birdPos.set(ox, oy, oz)), t);
     camLook.lerp(look.sub(birdPos), t);
     camUp.lerp(upTarget, t).normalize();
     camera.up.copy(camUp);
@@ -489,10 +660,36 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     last = now;
     if (!paused) {
       const c = o.readControls();
+      // Vue libre : vitesse de rotation (joystick, stick) et déplacement direct (souris).
+      const lr = c.look ?? [0, 0];
+      const ld = c.lookDelta ?? [0, 0];
+      const looking = lr[0] !== 0 || lr[1] !== 0 || ld[0] !== 0 || ld[1] !== 0;
+      orbit.idle = looking ? 0 : orbit.idle + dt;
+      orbit.yaw -= lr[0] * LOOK.rateYaw * dt + ld[0];
+      orbit.pitch += lr[1] * LOOK.ratePitch * dt + ld[1];
+      orbit.yaw = Math.atan2(Math.sin(orbit.yaw), Math.cos(orbit.yaw));
+      orbit.pitch = Math.max(LOOK.minPitch, Math.min(LOOK.maxPitch, orbit.pitch));
+      const back = orbitReturn(orbit.idle, state.mode, Math.abs(state.speed), { climber, walker: !!o.bird.walker });
+      if (back > 0) {
+        const k = 1 - Math.exp(-dt * back);
+        orbit.yaw -= orbit.yaw * k;
+        orbit.pitch -= orbit.pitch * k;
+      }
       if (climber) {
-        // Le fil part vers l'endroit que regarde la caméra, un peu au-dessus (on vise devant et en haut).
+        // Le fil part vers l'endroit que regarde la caméra, un peu au-dessus (on vise devant et en haut) :
+        // tourner la vue, c'est viser.
         camera.getWorldDirection(aimV).addScaledVector(camera.up, 0.45).normalize();
         c.aim = [aimV.x, aimV.y, aimV.z];
+        if (o.onAim) {
+          aimProj.set(state.x + aimV.x * 0.6, state.y + aimV.y * 0.6, state.z + aimV.z * 0.6).project(camera);
+          const show = !state.anchor && aimProj.z < 1;
+          const ax = (aimProj.x + 1) / 2, ay = (1 - aimProj.y) / 2;
+          const key = show ? `${Math.round(ax * 200)}|${Math.round(ay * 200)}` : '';
+          if (key !== aimKey) {
+            aimKey = key;
+            o.onAim(show ? { x: ax, y: ay } : null);
+          }
+        }
       }
       const hadWeb = !!state.anchor;
       const prev = state;
@@ -500,12 +697,13 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       if ((o.onSfx || o.onHum) && !climber) {
         const sfx = sfxStep(prev, state, {
           walker: !!o.bird.walker,
+          feet: human ? 2 : 4,
           size: o.bird.wingspan,
           flapping: c.flap || (!!c.hover && !o.bird.canHover),
           hum: (o.bird.flapRate ?? 1) >= 3,
           // Posé plus haut que le terrain : sur un meuble, un plancher, une marche (sol dur).
           hard: state.y - params.radius - groundAt(state.x, state.z) > 0.03,
-          runSpeed: params.cruise * WALK.run * ((params.maxFactor ?? 2.2) / 2.2),
+          runSpeed: params.cruise * (params.walkTune?.run ?? WALK.run) * ((params.maxFactor ?? 2.2) / 2.2),
         });
         for (const e of sfx.events) o.onSfx?.(e);
         o.onHum?.(sfx.hum);
@@ -536,6 +734,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       caustics.uCausticStrength.value = (night ? 0.1 : 0.45 * Math.max(0, sky.daylight)) * (1 - 0.6 * sky.overcast);
       const shown: SkyState = night ? { ...sky, daylight: 1, warmth: 0, fixedSun: true } : { ...sky, fixedSun: !clock.cycle };
       skyFx.update(shown, camera, dt);
+      shadows?.follow(state.x, state.y, state.z);
       fx?.setSky(night ? sky : shown);
       // Les thermiques naissent du soleil : faibles à l'aube, nuls la nuit, cassés par la pluie.
       thermalScale = night ? 0 : Math.max(0, (sky.daylight - 0.2) / 0.8) * (1 - 0.8 * sky.rain) * (1 - 0.4 * sky.overcast);
@@ -690,6 +889,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     },
     respawn() {
       state = { ...startState };
+      orbit.yaw = orbit.pitch = 0;
       placeCamera(0, true);
     },
     setResolution(r) {
@@ -713,6 +913,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       if (!def) return;
       wild ??= makeWild();
       fauna ??= makeFauna();
+      shadows?.flag(scene);
+      fx?.adopt(scene);
       const w = wild;
       const f = fauna;
       mission = def.create(

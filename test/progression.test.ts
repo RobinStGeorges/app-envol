@@ -10,9 +10,9 @@ import { RockField } from '../src/game/recifs';
 import { mergeStatic, rigRefs } from '../src/game/fusion';
 
 describe('progression', () => {
-  it('on commence avec la mésange et le chat', () => {
-    expect([...unlockedBirds({})].sort()).toEqual(['chat', 'mesange']);
-    expect(STARTERS).toEqual(['mesange', 'chat']);
+  it('on commence avec la mésange, le chat, Robin et Justine', () => {
+    expect([...unlockedBirds({})].sort()).toEqual(['chat', 'justine', 'mesange', 'robin']);
+    expect(STARTERS).toEqual(['mesange', 'chat', 'robin', 'justine']);
   });
 
   it('chaque autre animal se débloque par une mission (une seule)', () => {

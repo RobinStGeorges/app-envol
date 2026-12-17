@@ -56,15 +56,18 @@ export function mergeStatic(root: THREE.Object3D, track: Track, keep: Set<THREE.
       for (const m of list) {
         m.updateMatrix();
         let geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-        for (const name of Object.keys(geo.attributes)) if (name !== 'position' && name !== 'normal') geo.deleteAttribute(name);
+        // Couleurs de sommets (animaux et personnages peints) : gardées, multipliées par la couleur du matériau.
+        const vcol = (m.material as THREE.MeshLambertMaterial).vertexColors && geo.attributes.color?.itemSize === 3;
+        for (const name of Object.keys(geo.attributes)) if (name !== 'position' && name !== 'normal' && !(vcol && name === 'color')) geo.deleteAttribute(name);
         geo.applyMatrix4(m.matrix);
         // Échelle négative (pièce en miroir) : on remet les triangles à l'endroit.
         if (m.matrix.determinant() < 0) {
           const flipped = geo.clone();
           const pos = flipped.attributes.position;
           const nor = flipped.attributes.normal;
+          const vc = flipped.attributes.color;
           for (let i = 0; i < pos.count; i += 3) {
-            for (const a of [pos, nor]) {
+            for (const a of [pos, nor, vc]) {
               if (!a) continue;
               const x = a.getX(i + 1), y = a.getY(i + 1), z = a.getZ(i + 1);
               a.setXYZ(i + 1, a.getX(i + 2), a.getY(i + 2), a.getZ(i + 2));
@@ -77,7 +80,11 @@ export function mergeStatic(root: THREE.Object3D, track: Track, keep: Set<THREE.
         if (!geo.attributes.normal) geo.computeVertexNormals();
         const col = (m.material as THREE.MeshLambertMaterial).color;
         const c = new Float32Array(geo.attributes.position.count * 3);
-        for (let i = 0; i < c.length; i += 3) c.set([col.r, col.g, col.b], i);
+        const src = vcol ? geo.attributes.color : null;
+        for (let i = 0, k = 0; i < c.length; i += 3, k++) {
+          if (src) c.set([src.getX(k) * col.r, src.getY(k) * col.g, src.getZ(k) * col.b], i);
+          else c.set([col.r, col.g, col.b], i);
+        }
         geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
         parts.push(geo);
       }

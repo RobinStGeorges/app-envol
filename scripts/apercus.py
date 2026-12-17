@@ -19,7 +19,7 @@ OUT = os.path.join(os.path.dirname(__file__), '..', 'public', 'apercus')
 CHROME = os.environ.get('CHROME')  # chemin de Chrome si Playwright n'a pas son propre navigateur
 
 DECORS = ['maison', 'parc', 'foret', 'montagne', 'mer', 'canyon', 'nuit']
-BIRDS = ['colibri', 'mesange', 'rougegorge', 'hirondelle', 'pie', 'hulotte', 'buse', 'gypaete']
+BIRDS = ['colibri', 'mesange', 'rougegorge', 'hirondelle', 'pie', 'hulotte', 'buse', 'gypaete', 'robin', 'justine']
 # Point de vue de chaque carte : hauteur au-dessus du sol (m), orientation (rad, None = celle du départ), décalage.
 VUES = {
     'maison': dict(above=11, yaw=None, dx=-1, dz=-7),

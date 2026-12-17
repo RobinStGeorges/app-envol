@@ -16,6 +16,10 @@ export interface Controls {
   land?: boolean;
   /** Araignée : direction visée par le fil (remplie par le moteur d'après la caméra). */
   aim?: [number, number, number];
+  /** Vue libre, vitesse de rotation -1..1 : [droite, haut] (joystick de droite, stick droit de la manette). */
+  look?: [number, number];
+  /** Vue libre, déplacement direct en radians : [droite, haut] (souris). */
+  lookDelta?: [number, number];
 }
 
 export const NEUTRAL: Controls = Object.freeze({ turn: 0, climb: 0, flap: false });
@@ -174,7 +178,12 @@ export function readGamepad(pad: PadLike | null | undefined, invertY = false, b:
   if (any('up')) climb = 1;
   if (any('down')) climb = -1;
   if (invertY) climb = -climb;
-  return { turn, climb, flap: any('flap'), hover: any('hover'), land: any('land') };
+  const out: Controls = { turn, climb, flap: any('flap'), hover: any('hover'), land: any('land') };
+  // L'autre stick tourne la vue.
+  const lx = deadzone(pad.axes[2 - ax] ?? 0);
+  const ly = -deadzone(pad.axes[3 - ax] ?? 0);
+  if (lx || ly) out.look = [lx, ly];
+  return out;
 }
 
 /** Première manette connectée (une manette Xbox branchée en USB ou Bluetooth apparaît ici). */
@@ -268,19 +277,49 @@ export function readTilt(t: Tilt | null, neutral: Tilt | null, screenAngle: numb
 
 // ---------- Fusion ----------
 
-/** Combine toutes les sources : sur chaque axe, la plus forte gagne ; battre des ailes si l'une le demande. */
+/**
+ * Combine toutes les sources : sur chaque axe, la plus forte gagne ; battre des ailes si l'une le demande.
+ * Vue libre : la vitesse la plus forte par axe, les déplacements de souris s'additionnent.
+ */
 export function mergeControls(...list: Controls[]): Controls {
   let turn = 0;
   let climb = 0;
   let flap = false;
   let hover = false;
   let land = false;
+  let lx = 0, ly = 0, dx = 0, dy = 0;
   for (const c of list) {
     if (Math.abs(c.turn) > Math.abs(turn)) turn = c.turn;
     if (Math.abs(c.climb) > Math.abs(climb)) climb = c.climb;
     flap ||= c.flap;
     hover ||= !!c.hover;
     land ||= !!c.land;
+    if (c.look) {
+      if (Math.abs(c.look[0]) > Math.abs(lx)) lx = c.look[0];
+      if (Math.abs(c.look[1]) > Math.abs(ly)) ly = c.look[1];
+    }
+    if (c.lookDelta) {
+      dx += c.lookDelta[0];
+      dy += c.lookDelta[1];
+    }
   }
-  return { turn: clamp1(turn), climb: clamp1(climb), flap, hover, land };
+  const out: Controls = { turn: clamp1(turn), climb: clamp1(climb), flap, hover, land };
+  if (lx || ly) out.look = [clamp1(lx), clamp1(ly)];
+  if (dx || dy) out.lookDelta = [dx, dy];
+  return out;
+}
+
+/** Joystick de vue (moitié droite de l'écran tactile) : décalage du doigt → vitesse de rotation [droite, haut]. */
+export function readLookStick(dx: number, dy: number, radius: number): [number, number] {
+  const c = readStick(dx, dy, radius);
+  return [c.turn || 0, c.climb || 0]; // pas de -0
+}
+
+/** Souris : déplacement en pixels → rotation de la vue en radians [droite, haut]. */
+export function mouseLook(movementX: number, movementY: number, sensitivity: number): [number, number] {
+  if (!Number.isFinite(movementX) || !Number.isFinite(movementY)) return [0, 0];
+  // Grands sauts (pointeur capturé à l'instant) ignorés.
+  const mx = Math.max(-200, Math.min(200, movementX));
+  const my = Math.max(-200, Math.min(200, movementY));
+  return [mx * sensitivity, -my * sensitivity];
 }

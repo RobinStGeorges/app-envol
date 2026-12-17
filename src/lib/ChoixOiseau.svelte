@@ -5,7 +5,7 @@
   import type { Settings } from './settings';
   import { XBOX } from './controls';
   import { watchPadButtons } from './padMenu';
-  import { useRealistic } from './settings';
+  import { qualityFor, QUALITIES, type Quality } from './settings';
   import { isPhone } from './device';
   import { apercu, gridMove, gridMoveKey } from './gridNav';
   import { loadRecords } from './missions';
@@ -19,7 +19,7 @@
     allUnlocked = false,
   }: { settings: Settings; onchange: (s: Settings) => void; onback: () => void; onfly: () => void; allUnlocked?: boolean } = $props();
 
-  // Progression : on commence avec la mésange et le chat ; les autres se débloquent par les missions.
+  // Progression : on commence avec la mésange, le chat, Robin et Justine ; les autres se débloquent par les missions.
   const unlocked = unlockedBirds(loadRecords());
   // svelte-ignore state_referenced_locally
   const locked = (b: (typeof BIRDS)[number]) => !allUnlocked && !unlocked.has(b.id);
@@ -34,7 +34,13 @@
   let broken = $state<Record<string, boolean>>({});
   const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
   const phone = isPhone();
-  const realistic = $derived(useRealistic(settings, phone));
+  const quality = $derived(qualityFor(settings, phone));
+  const Q_LABEL: Record<Quality, string> = { bas: 'Bas', normal: 'Normal', max: 'Max' };
+  const Q_HELP: Record<Quality, string> = {
+    bas: 'Le plus léger : pas d’ombres, décor simplifié. Pour les vieux téléphones ou pour économiser la batterie.',
+    normal: 'Ombres du soleil, végétation détaillée, animaux et personnages soignés.',
+    max: 'Graphismes réalistes : ciel, vrais arbres, herbe, eau, lumière PBR. PC avec carte graphique (premier chargement ~5 Mo).',
+  };
   const decor = $derived(decorById(settings.decor));
   // svelte-ignore state_referenced_locally
   let cursor = $state(Math.max(0, BIRDS.findIndex((b) => b.id === settings.bird)));
@@ -102,15 +108,22 @@
     <p class="fc-muted">Touche un animal pour partir · {nUnlocked}/{BIRDS.length} animaux débloqués</p>
   </div>
 
-  {#if !phone}
-    <label class="toggle fc-card realistic">
-      <input type="checkbox" checked={realistic} onchange={() => set({ graphics: realistic ? 'standard' : 'realiste' })} />
-      <span>
-        <strong>Graphismes réalistes</strong>
-        <span class="fc-muted small">Ciel, ombres, vrais arbres, herbe, eau. Pour PC avec carte graphique (premier chargement ~5 Mo).</span>
-      </span>
-    </label>
-  {/if}
+  <div class="fc-card quality">
+    <span class="q-title"><strong>Qualité des graphismes</strong></span>
+    <div class="q-seg" role="radiogroup" aria-label="Qualité des graphismes">
+      {#each QUALITIES as q (q)}
+        <button
+          role="radio"
+          aria-checked={quality === q}
+          class:on={quality === q}
+          disabled={q === 'max' && phone}
+          title={q === 'max' && phone ? 'Réservé au PC' : undefined}
+          onclick={() => set({ graphics: q })}>{Q_LABEL[q]}{q === 'max' && phone ? ' (PC)' : ''}</button
+        >
+      {/each}
+    </div>
+    <span class="fc-muted small">{Q_HELP[quality]}</span>
+  </div>
 
   <div class="grid">
     {#each BIRDS as b, i (b.id)}
@@ -142,6 +155,8 @@
               ? 'nage sous l’eau'
               : b.climber
                 ? 'grimpe aux murs, fil de soie'
+                : b.human
+                  ? `${(b.height ?? 1.8).toFixed(2).replace('.', ',')} m · marche, court, saute`
                 : b.walker
                   ? 'marche, court, saute'
                   : envergure(b.wingspan) + (b.swimmer === 'plongeur' ? ' · vole et plonge' : b.canHover ? ' · vol sur place' : '')}</span
@@ -256,28 +271,34 @@
     font-size: 0.88rem;
     margin: 0;
   }
-  .toggle {
-    display: flex;
-    align-items: center;
-    gap: 0.7rem;
-    min-height: 48px;
-  }
-  .toggle input {
-    width: 22px;
-    height: 22px;
-    accent-color: var(--fc-primary);
-  }
-  .realistic {
-    align-items: flex-start;
-    padding: 0.7rem 0.9rem;
-  }
-  .realistic input {
-    margin-top: 0.15rem;
-    flex-shrink: 0;
-  }
-  .realistic > span {
+  .quality {
     display: flex;
     flex-direction: column;
-    gap: 0.15rem;
+    gap: 0.45rem;
+    padding: 0.7rem 0.9rem;
+  }
+  .q-seg {
+    display: flex;
+    gap: 0.4rem;
+  }
+  .q-seg button {
+    flex: 1;
+    min-height: 48px;
+    font: inherit;
+    font-weight: 600;
+    color: var(--fc-text);
+    background: var(--fc-surface);
+    border: 1.5px solid var(--fc-border);
+    border-radius: 12px;
+    cursor: pointer;
+  }
+  .q-seg button.on {
+    background: var(--fc-primary);
+    color: #fff;
+    border-color: var(--fc-primary);
+  }
+  .q-seg button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 </style>

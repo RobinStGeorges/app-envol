@@ -25,12 +25,39 @@ scene.add(new THREE.HemisphereLight('#ffffff', '#7a8a6a', 0.5));
 
 async function main() {
   let bird: BirdModel = buildBird(spec);
-  if (spec.swimmer === 'poisson') {
+  // Animaux du décor (faune.ts) : apercu.html?animal=chevreuil[&phase=1.2]
+  const animal = params.get('animal');
+  if (animal) {
+    const { CRITTERS } = await import('./game/faune');
+    const { makeCritter } = await import('./game/animaux');
+    const { mergeStatic, rigRefs } = await import('./game/fusion');
+    bird.dispose();
+    const sp = CRITTERS[animal as keyof typeof CRITTERS];
+    const rig = makeCritter(sp, (x) => x, new Map());
+    mergeStatic(rig.root, (x) => x, rigRefs(rig));
+    const ph = parseFloat(params.get('phase') ?? '0.9');
+    for (const l of rig.legs) {
+      const p2 = ph + (l.front ? 0 : Math.PI) + (l.left ? Math.PI : 0);
+      l.g.rotation.x = l.rest[0] + Math.sin(p2) * 0.35;
+      if (l.knee) l.knee.rotation.x = l.rest[1] - Math.max(0, Math.cos(p2)) * 0.5;
+    }
+    bird = { root: rig.root, animate: () => {}, dispose: () => {} };
+  }
+  if (animal) {
+    // déjà construit
+  } else if (spec.swimmer === 'poisson') {
     const { buildFish } = await import('./game/poisson');
     bird.dispose();
     const f = buildFish(spec.length ?? 0.16);
     f.animate({ mode: 'swim', flapPhase: parseFloat(params.get('phase') ?? '0.8'), speed: 0.3 } as never, false);
     bird = f;
+  } else if (spec.human) {
+    const { buildHuman } = await import('./game/humain');
+    bird.dispose();
+    bird = buildHuman(spec, 0.25);
+    const phase = parseFloat(params.get('phase') ?? '0.9');
+    const speed = parseFloat(params.get('vitesse') ?? '0');
+    for (let i = 0; i < 40; i++) bird.animate({ mode: 'walk', flapPhase: phase, grounded: true, speed, vy: 0 }, false);
   } else if (spec.climber) {
     const { buildSpider } = await import('./game/araignee');
     bird.dispose();
@@ -52,28 +79,31 @@ async function main() {
     bird = await loadGltfBird(spec, `${import.meta.env.BASE_URL}oiseaux/${spec.model}-pc.glb`);
   }
   // Plané, ailes ouvertes, légèrement incliné vers la caméra.
-  if (!spec.walker) bird.animate({ mode: 'fly', flapPhase: 1.2, grounded: false }, false);
+  const walker = spec.walker || !!animal;
+  if (!walker) bird.animate({ mode: 'fly', flapPhase: 1.2, grounded: false }, false);
   bird.root.rotation.order = 'YXZ';
-  bird.root.rotation.set(spec.walker ? 0 : -0.12, Math.PI + (spec.walker ? 0.75 : 0.62), spec.walker ? 0 : 0.12);
-  if (spec.swimmer === 'poisson') bird.root.rotation.set(-0.08, Math.PI + 1.25, 0.05); // de profil, on voit la queue
+  bird.root.rotation.set(walker ? 0 : -0.12, Math.PI + (walker ? 0.75 : 0.62), walker ? 0 : 0.12);
+  if (spec.swimmer === 'poisson' && !animal) bird.root.rotation.set(-0.08, Math.PI + 1.25, 0.05); // de profil, on voit la queue
   const angle = params.get('angle');
   if (angle) bird.root.rotation.y = Math.PI + parseFloat(angle);
   scene.add(bird.root);
   bird.root.updateMatrixWorld(true);
   // Cadrage : la boîte englobante remplit l'image.
   const box = skinnedBounds(bird.root);
+  // Gros plan sur le visage (réglage des personnages) : apercu.html?oiseau=robin&cadre=tete
+  if (params.get('cadre') === 'tete') box.min.y = box.max.y - (box.max.y - box.min.y) * 0.17;
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   renderer.setSize(w, h, false);
   const camera = new THREE.PerspectiveCamera(28, w / h, 0.001, 100);
-  const dir = new THREE.Vector3(0.25, spec.walker ? 0.3 : 0.42, 1).normalize();
+  const dir = new THREE.Vector3(0.25, walker ? 0.3 : 0.42, 1).normalize();
   const r = Math.max(size.x, size.y, size.z) * 0.5;
   // Distance pour que la sphère englobante tienne en largeur comme en hauteur (avec une petite marge).
   const half = THREE.MathUtils.degToRad(28 / 2);
   const halfH = Math.atan(Math.tan(half) * (w / h));
-  const dist = (r / Math.sin(Math.min(half, halfH))) * (spec.swimmer === 'poisson' ? 1.05 : 0.9);
+  const dist = (r / Math.sin(Math.min(half, halfH))) * (spec.swimmer === 'poisson' ? 1.05 : spec.human ? 1.08 : 0.9);
   camera.position.copy(center).addScaledVector(dir, dist);
   camera.lookAt(center);
   renderer.render(scene, camera);

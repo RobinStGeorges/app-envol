@@ -66,6 +66,9 @@ export interface BirdSpec {
   nightVision?: boolean;
   /** Nage (nage.ts) : « poisson » ne vit que sous l'eau (cartes avec de l'eau) ; « plongeur » vole et plonge. */
   swimmer?: 'poisson' | 'plongeur';
+  /** Personnage humain (humain.ts) : marche sur deux jambes ; `height` = taille réelle (m). */
+  human?: 'robin' | 'justine';
+  height?: number;
 }
 
 export interface DecorSpec {
@@ -139,6 +142,28 @@ export const BIRDS: readonly BirdSpec[] = [
     agility: 3.2,
     walker: true,
     climber: true,
+  },
+  {
+    id: 'robin',
+    name: 'Robin',
+    human: 'robin',
+    colors: { back: '#22407e', belly: '#a9c8ee', wings: '#22407e', beak: '#8a5634', legs: '#a06a42' },
+    height: 1.85,
+    wingspan: 0.5, // largeur d'épaules
+    speed: 1.4, // marche ; course ×3,2
+    agility: 2.4,
+    walker: true,
+  },
+  {
+    id: 'justine',
+    name: 'Justine',
+    human: 'justine',
+    colors: { back: '#e79aa9', belly: '#f4f2ee', wings: '#f4f2ee', beak: '#4a2f22', legs: '#16161a' },
+    height: 1.65,
+    wingspan: 0.42,
+    speed: 1.35,
+    agility: 2.5,
+    walker: true,
   },
 ];
 

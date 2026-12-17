@@ -53,12 +53,15 @@ describe('graphismes réalistes', () => {
   it('auto : réalistes sur PC, jamais sur téléphone', () => {
     expect(useRealistic({ graphics: 'auto' }, false)).toBe(true);
     expect(useRealistic({ graphics: 'auto' }, true)).toBe(false);
-    expect(useRealistic({ graphics: 'realiste' }, true)).toBe(false);
-    expect(useRealistic({ graphics: 'standard' }, false)).toBe(false);
+    expect(useRealistic({ graphics: 'max' }, true)).toBe(false);
+    expect(useRealistic({ graphics: 'normal' }, false)).toBe(false);
+    expect(useRealistic({ graphics: 'max' }, false)).toBe(true);
   });
   it('réglage lu de façon tolérante', () => {
     expect(parseSettings({ graphics: 'ultra' }).graphics).toBe('auto');
-    expect(parseSettings({ graphics: 'standard' }).graphics).toBe('standard');
+    expect(parseSettings({ graphics: 'standard' }).graphics).toBe('normal');
+    expect(parseSettings({ graphics: 'realiste' }).graphics).toBe('max');
+    expect(parseSettings({ graphics: 'bas' }).graphics).toBe('bas');
   });
   it('emplacements des arbres reproductibles, plus nombreux en mode réaliste', () => {
     const d = decorById('foret');
