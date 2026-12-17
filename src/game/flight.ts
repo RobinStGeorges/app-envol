@@ -80,6 +80,8 @@ export interface FlightParams {
   swim?: { kind: 'poisson' | 'plongeur'; world: SwimWorld };
   /** Araignée : grimpe partout et tire des fils (araignee.ts). */
   spider?: import('./araignee').SpiderParams;
+  /** Allure propre à l'animal qui marche (humains : saut plus bas, foulée plus longue) ; sinon celle du chat. */
+  walkTune?: Partial<typeof WALK>;
   /** Zones interdites au marcheur (eau). */
   wet?: (x: number, z: number) => boolean;
 }
@@ -345,10 +347,11 @@ const TAU = Math.PI * 2;
  * Monte tout seul les marches basses (escaliers) ; pour une table ou un meuble, il faut sauter.
  */
 function stepWalk(s: FlightState, c: Controls, dt: number, p: FlightParams, groundAt: (x: number, z: number) => number): FlightState {
-  const runSpeed = p.cruise * WALK.run * ((p.maxFactor ?? 2.2) / 2.2);
+  const W = p.walkTune ? { ...WALK, ...p.walkTune } : WALK;
+  const runSpeed = p.cruise * W.run * ((p.maxFactor ?? 2.2) / 2.2);
   const fwd = clamp1(c.climb);
   const running = !!c.hover && fwd > 0.1;
-  const target = fwd > 0 ? fwd * (running ? runSpeed : p.cruise) : fwd * p.cruise * WALK.back;
+  const target = fwd > 0 ? fwd * (running ? runSpeed : p.cruise) : fwd * p.cruise * W.back;
   // Au sol l'allure change vite ; en l'air on garde l'élan du saut.
   let speed = lerp(s.speed, target, dt * (s.grounded ? 5 : 0.4));
   // Virage : serré au pas, plus large au galop ; retour doux vers le centre du monde.
@@ -365,7 +368,7 @@ function stepWalk(s: FlightState, c: Controls, dt: number, p: FlightParams, grou
   const canJump = (s.grounded || (s.airTime ?? 0) < 0.15) && vy <= 0.5;
   let jumped = false;
   if (buffer > 0 && canJump) {
-    vy = Math.sqrt(2 * G * (running ? WALK.runJump : WALK.jump));
+    vy = Math.sqrt(2 * G * (running ? W.runJump : W.jump));
     buffer = 0;
     jumped = true;
   }
@@ -380,8 +383,8 @@ function stepWalk(s: FlightState, c: Controls, dt: number, p: FlightParams, grou
   const moved = Math.hypot(r.x - s.x, r.z - s.z);
   const wanted = Math.hypot(dx, dz);
   if (!blocked && s.grounded && wanted > 1e-4 && moved < wanted * 0.5) {
-    const up = settle(s.x + dx, s.y + WALK.stepUp, s.z + dz, p, groundAt);
-    if (Math.hypot(up.x - s.x, up.z - s.z) > wanted * 0.8 && up.y <= s.y + WALK.stepUp + 1e-6) r = { ...up, grounded: true };
+    const up = settle(s.x + dx, s.y + W.stepUp, s.z + dz, p, groundAt);
+    if (Math.hypot(up.x - s.x, up.z - s.z) > wanted * 0.8 && up.y <= s.y + W.stepUp + 1e-6) r = { ...up, grounded: true };
   }
   // En descente au galop, le chat colle à la pente au lieu de « décoller » à chaque foulée.
   if (!r.grounded && !jumped && s.grounded && vy <= 0) {
@@ -395,7 +398,10 @@ function stepWalk(s: FlightState, c: Controls, dt: number, p: FlightParams, grou
   if (r.y >= p.ceiling - 1e-6 && vy > 0) vy = 0;
   const airTime = r.grounded ? 0 : (s.airTime ?? 0) + dt;
   // Allure : la phase des pattes avance avec la distance parcourue (foulée plus longue au galop).
-  const stride = Math.abs(speed) > p.cruise * 1.5 ? WALK.strideRun : WALK.strideWalk;
+  // Humains : la foulée s'allonge progressivement avec la vitesse ; chat : deux allures (pas, galop).
+  const stride = p.walkTune
+    ? lerp(W.strideWalk, W.strideRun, Math.min(1, Math.max(0, (Math.abs(speed) - p.cruise) / Math.max(0.01, runSpeed - p.cruise))))
+    : Math.abs(speed) > p.cruise * 1.5 ? W.strideRun : W.strideWalk;
   const flapPhase = (((s.flapPhase + (speed / stride) * TAU * dt) % TAU) + TAU) % TAU;
   const pitch = r.grounded ? lerp(s.pitch, 0, dt * 10) : Math.max(-0.35, Math.min(0.35, vy * 0.07));
   const roll = lerp(s.roll, -turn * 0.12 * fast, dt * 6);

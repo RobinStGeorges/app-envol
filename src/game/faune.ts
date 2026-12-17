@@ -6,6 +6,8 @@
 //   - `buildFauna` : modèles et animation.
 import * as THREE from 'three';
 import { mergeStatic, rigRefs } from './fusion';
+import { makeCritter, type Rig } from './animaux';
+import { blob, countershade, solid } from './formes';
 import { mulberry32 } from './terrain';
 import { PARC } from './parc';
 
@@ -198,146 +200,6 @@ const ell = (r: number, sx: number, sy: number, sz: number, color: string, track
   return mesh;
 };
 
-interface Rig {
-  root: THREE.Group;
-  body: THREE.Group;
-  head: THREE.Group;
-  legs: { g: THREE.Group; front: boolean; left: boolean }[];
-  tail: THREE.Object3D | null;
-  sp: Critter;
-}
-
-export function makeCritter(sp: Critter, track: <T extends { dispose(): void }>(x: T) => T, mats: Map<string, THREE.Material>): Rig {
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  root.add(body);
-  const L = sp.len;
-  const legH = sp.height * (sp.legs ?? (sp.spiky ? 0.35 : 0.55));
-  const bodyR = sp.height - legH;
-  body.position.y = legH + bodyR * 0.5;
-  const torso = ell(1, bodyR * (sp.neck ? 0.6 : sp.reptile ? 1.1 : 0.72), bodyR * (sp.neck ? 0.95 : sp.reptile ? 0.45 : 0.6), L * (sp.reptile ? 0.32 : 0.5), sp.colors.body, track, mats);
-  body.add(torso);
-  const belly = ell(1, bodyR * 0.6, bodyR * 0.35, L * 0.4, sp.colors.belly, track, mats);
-  belly.position.y = -bodyR * 0.3;
-  body.add(belly);
-  if (sp.spiky) {
-    // Piquants : cônes sur le dos.
-    const cone = track(new THREE.ConeGeometry(L * 0.025, L * 0.14, 3));
-    const mat = mats.get(sp.colors.body)!;
-    const rnd = mulberry32(5);
-    for (let i = 0; i < 26; i++) {
-      const a = rnd() * Math.PI - Math.PI / 2;
-      const z = (rnd() - 0.5) * L * 0.8;
-      const c = new THREE.Mesh(cone, mat);
-      c.position.set(Math.sin(a) * bodyR * 0.7, Math.cos(a) * bodyR * 0.55, z);
-      c.rotation.set(0.6, 0, -a);
-      body.add(c);
-    }
-  }
-  const head = new THREE.Group();
-  const nk = sp.neck ?? 0;
-  head.position.set(0, bodyR * (0.45 + nk * 1.2), -L * (0.48 + nk * 0.08));
-  body.add(head);
-  const hr = Math.max(bodyR * (nk ? 0.5 : 0.62), L * 0.12);
-  if (nk) {
-    const neck = ell(1, bodyR * 0.24, bodyR * 0.75 * nk, bodyR * 0.3, sp.colors.body, track, mats);
-    neck.position.set(0, bodyR * 0.75 * nk, -L * 0.45);
-    neck.rotation.x = -0.45;
-    body.add(neck);
-  }
-  head.add(ell(1, hr * 0.8, hr * 0.8, hr, sp.colors.head, track, mats));
-  const sn = ell(1, hr * 0.4, hr * 0.38, hr * 0.5 * (sp.snout ?? 1), sp.colors.accent ?? sp.colors.head, track, mats);
-  sn.position.set(0, -hr * 0.2, -hr * (0.9 + 0.3 * (sp.snout ?? 1)));
-  head.add(sn);
-  const nose = ell(1, hr * 0.12, hr * 0.1, hr * 0.08, '#141414', track, mats);
-  nose.position.set(0, -hr * 0.12, sn.position.z - hr * 0.45 * (sp.snout ?? 1));
-  head.add(nose);
-  if (sp.ears) {
-    for (const s of [-1, 1]) {
-      const e =
-        sp.ears === 'long'
-          ? ell(1, hr * 0.18, hr * 1.1, hr * 0.1, sp.colors.head, track, mats)
-          : sp.ears === 'rond'
-            ? ell(1, hr * 0.22, hr * 0.2, hr * 0.08, sp.colors.head, track, mats)
-            : ell(1, hr * 0.25, hr * 0.5, hr * 0.08, sp.colors.head, track, mats);
-      e.position.set(s * hr * 0.45, hr * (sp.ears === 'long' ? 1.3 : 0.8), hr * 0.15);
-      e.rotation.z = -s * 0.25;
-      head.add(e);
-    }
-  }
-  if (sp.antlers) {
-    // Bois : merrain qui monte en V, trois andouillers de chaque côté.
-    const boneMat = mats.get('bois') ?? (mats.set('bois', track(new THREE.MeshLambertMaterial({ color: '#d8c8a8', flatShading: true }))), mats.get('bois')!);
-    const seg = track(new THREE.CylinderGeometry(hr * 0.07, hr * 0.1, 1, 5));
-    seg.translate(0, 0.5, 0);
-    for (const s of [-1, 1]) {
-      const beam = new THREE.Group();
-      beam.position.set(s * hr * 0.3, hr * 0.7, hr * 0.1);
-      beam.rotation.set(-0.35, 0, -s * 0.45);
-      const main = new THREE.Mesh(seg, boneMat);
-      main.scale.set(1, hr * 3.2, 1);
-      beam.add(main);
-      for (let k = 0; k < 3; k++) {
-        const tine = new THREE.Mesh(seg, boneMat);
-        tine.scale.set(0.7, hr * (1.1 - k * 0.15), 0.7);
-        tine.position.y = hr * (0.9 + k * 0.9);
-        tine.rotation.set(-0.9, 0, s * 0.2);
-        beam.add(tine);
-      }
-      head.add(beam);
-    }
-  }
-  let tail: THREE.Object3D | null = null;
-  if (sp.tail) {
-    const tg = new THREE.Group();
-    tg.position.set(0, bodyR * (sp.reptile ? 0 : 0.2), L * (sp.reptile ? 0.28 : 0.47));
-    const t =
-      sp.tail === 'touffe'
-        ? ell(1, bodyR * 0.35, bodyR * 0.35, L * 0.35, sp.colors.body, track, mats)
-        : sp.tail === 'long'
-          ? sp.reptile
-            ? ell(1, bodyR * 0.45, bodyR * 0.3, L * 0.55, sp.colors.body, track, mats)
-            : ell(1, bodyR * 0.14, bodyR * 0.14, L * 0.4, sp.colors.body, track, mats)
-          : ell(1, bodyR * 0.25, bodyR * 0.22, L * 0.08, sp.colors.accent ?? sp.colors.body, track, mats);
-    t.position.z = sp.tail === 'court' ? 0 : sp.reptile ? L * 0.3 : L * 0.3;
-    tg.add(t);
-    if (sp.tail === 'touffe' && sp.colors.accent) {
-      const tip = ell(1, bodyR * 0.2, bodyR * 0.2, L * 0.08, sp.colors.accent, track, mats);
-      tip.position.z = L * 0.62;
-      tg.add(tip);
-    }
-    tg.rotation.x = sp.tail === 'court' ? 0.6 : sp.reptile ? 0.08 : -0.35;
-    body.add(tg);
-    tail = tg;
-  }
-  const legs: Rig['legs'] = [];
-  const lw = Math.max(0.012, L * (nk ? 0.035 : 0.05));
-  let legMat = mats.get(sp.colors.legs);
-  if (!legMat) {
-    legMat = track(new THREE.MeshLambertMaterial({ color: sp.colors.legs, flatShading: true }));
-    mats.set(sp.colors.legs, legMat);
-  }
-  // Patte : cylindre effilé qui remonte dans le corps (pas de jour entre la patte et le ventre).
-  const legLen = legH + bodyR * 0.35;
-  const legGeo = track(new THREE.CylinderGeometry(lw * 1.5, lw * 0.8, legLen, 5));
-  legGeo.translate(0, -legLen / 2 + bodyR * 0.35, 0);
-  for (const front of [true, false]) {
-    for (const left of [true, false]) {
-      const g = new THREE.Group();
-      g.position.set((left ? -1 : 1) * bodyR * (nk ? 0.3 : 0.42), legH, (front ? -1 : 1) * L * 0.32);
-      g.add(new THREE.Mesh(legGeo, legMat));
-      if (sp.reptile) {
-        // Pattes écartées sur les côtés, coudes vers l'extérieur.
-        g.position.x = (left ? -1 : 1) * bodyR * 0.9;
-        g.rotation.z = (left ? -1 : 1) * 0.9;
-      }
-      root.add(g);
-      legs.push({ g, front, left });
-    }
-  }
-  return { root, body, head, legs, tail, sp };
-}
-
 // ---------------------------------------------------------------------------------------------
 
 export interface Fauna {
@@ -426,15 +288,30 @@ export function buildFauna(
       for (let i = 0; i < Math.round(plan.ducks * k); i++) {
         const d = new THREE.Group();
         const male = i % 2 === 0;
-        const body = ell(1, 0.12, 0.09, 0.22, male ? '#9a9088' : '#8a6a48', track, mats);
-        body.position.y = 0.04;
-        const head = ell(1, 0.065, 0.07, 0.07, male ? '#1f6a3a' : '#7a5a3a', track, mats);
-        head.position.set(0, 0.17, -0.16);
-        const beak = ell(1, 0.03, 0.015, 0.05, male ? '#e0c040' : '#c08a40', track, mats);
-        beak.position.set(0, 0.16, -0.24);
-        const tail = ell(1, 0.06, 0.04, 0.06, male ? '#1a1a1a' : '#6a4a30', track, mats);
-        tail.position.set(0, 0.08, 0.2);
-        d.add(body, head, beak, tail);
+        // Colvert : mâle à tête verte, collier blanc, poitrine brune, flancs gris ; cane brune mouchetée.
+        let vc = mats.get('vc');
+        if (!vc) {
+          vc = track(new THREE.MeshLambertMaterial({ vertexColors: true }));
+          mats.set('vc', vc);
+        }
+        const part = (geo: THREE.BufferGeometry, x: number, y: number, z: number) => {
+          const m = new THREE.Mesh(track(geo), vc);
+          m.position.set(x, y, z);
+          d.add(m);
+          return m;
+        };
+        const chest = new THREE.Color(male ? '#6a3a26' : '#8a6a48'), flank = new THREE.Color(male ? '#b8b4ae' : '#9a7a56'), dark = new THREE.Color(male ? '#2a2422' : '#5a4430');
+        part(
+          blob(0.12, 0.08, 0.22, (q, out) => out.copy(flank).lerp(chest, Math.max(0, Math.min(1, (-q.z - 0.08) / 0.08))).lerp(dark, Math.max(0, Math.min(1, (q.z - 0.14) / 0.06))).multiplyScalar(q.up > 0.6 ? 0.85 : 1)),
+          0,
+          0.04,
+          0,
+        );
+        part(blob(0.055, 0.06, 0.065, male ? (q, out) => out.set(q.y < -0.045 ? '#f2f2f2' : '#1f6a3a') : countershade('#7a5a3a', '#a08060')), 0, 0.17, -0.16);
+        part(blob(0.03, 0.06, 0.035, male ? solid('#3a4a32') : solid('#8a6a48')), 0, 0.11, -0.15).rotation.x = 0.35;
+        part(blob(0.028, 0.012, 0.055, solid(male ? '#e0c040' : '#c08a40')), 0, 0.165, -0.235);
+        part(blob(0.05, 0.035, 0.06, solid(male ? '#1a1a1a' : '#6a4a30')), 0, 0.08, 0.2);
+        mergeStatic(d, track);
         scene.add(d);
         ducks.push({ g: d, x: spot.x + (rnd() - 0.5) * 4, z: spot.z + (rnd() - 0.5) * 4, yaw: rnd() * 6.28, t: rnd() * 10, dive: 0 });
       }
@@ -570,8 +447,12 @@ export function buildFauna(
         const amp = Math.min(0.8, s.speed / Math.max(0.1, sp.walk) * 0.35);
         for (const l of rig.legs) {
           const ph = sp.gait === 'bond' ? s.phase + (l.front ? 0 : Math.PI) : s.phase + (l.front ? 0 : Math.PI) + (l.left ? Math.PI : 0);
-          l.g.rotation.x = moving ? Math.sin(ph) * amp : 0;
+          l.g.rotation.x = l.rest[0] + (moving ? Math.sin(ph) * amp : 0);
+          // Genou qui plie quand la patte revient vers l'avant (en l'air).
+          if (l.knee) l.knee.rotation.x = l.rest[1] + (moving ? -Math.max(0, Math.cos(ph)) * amp * (l.front ? 1.6 : 1.1) : 0);
         }
+        // Oreilles qui bougent un peu (attention), couchées en fuite.
+        for (const [k, e] of rig.ears.entries()) e.rotation.y = (k ? 1 : -1) * (0.2 + (s.mode === 'fuite' ? 0.5 : 0.08 * Math.sin(time * 1.3 + i * 2 + k)));
         // Tête : broute à l'arrêt (sauf le hérisson qui fouine), regarde autour sinon.
         const graze = s.mode === 'pause' && Math.sin(time * 0.4 + i) > 0;
         rig.head.rotation.x = graze ? -0.7 : 0.1 * Math.sin(time + i);

@@ -13,7 +13,7 @@ import { addDetail } from './detail';
 import { addWind } from './vent';
 import { addWaterLook, bakeDepth } from './eau';
 
-export type PropKind = 'conifer' | 'leafy' | 'rock';
+export type PropKind = 'conifer' | 'leafy' | 'rock' | 'bush';
 
 /** Un élément posé au sol (arbre, rocher), indépendamment de la façon de le dessiner. */
 export interface Placement {
@@ -26,6 +26,8 @@ export interface Placement {
   /** Rotation autour de la verticale. */
   rot: number;
   color: string;
+  /** Hauteur voulue (m), si elle est connue (arbres de la maison) ; sinon tirée de `s`. */
+  h?: number;
 }
 
 /** Ce que le moteur doit savoir d'une carte, une fois construite. */
@@ -48,6 +50,8 @@ export interface WorldInfo {
   seabed?: (x: number, z: number) => number;
   /** Zones où ne pas faire pousser d'herbe (maison, rue…). */
   noGrass?: (x: number, z: number) => boolean;
+  /** Hauteur où faire pousser l'herbe, ou null (carte maison : pelouses de la maquette seulement). */
+  grassAt?: (x: number, z: number) => number | null;
   /** Centres des hardes de bouquetins (montagne ; missions). */
   herds?: () => { x: number; z: number }[];
   /** Éléments vivants du décor (animaux, nuages), appelé à chaque image. */
@@ -60,6 +64,8 @@ export interface BuildOptions {
   props: boolean;
   /** Téléphone : un peu moins d'éléments. */
   mobile?: boolean;
+  /** Qualité des graphismes choisie (bas : décor simplifié). */
+  quality?: 'bas' | 'normal' | 'max';
 }
 
 /** Emplacements reproductibles des éléments d'un décor généré (fonction pure). */

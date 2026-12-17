@@ -26,6 +26,8 @@ export function crossed(a: number, b: number, t: number): boolean {
 
 export interface SfxContext {
   walker: boolean;
+  /** Appuis par cycle de foulée : 4 (chat), 2 (humain). */
+  feet?: 2 | 4;
   /** Envergure (oiseau) ou longueur du corps (animal), en mètres. */
   size: number;
   /** L'oiseau bat des ailes en ce moment (touche ailes, freinage). */
@@ -45,8 +47,8 @@ export function sfxStep(prev: FlightState, next: FlightState, c: SfxContext): { 
     if (!prev.grounded && next.grounded && prev.vy < -1.2) {
       events.push({ kind: 'reception', size: c.size, strength: Math.min(1, -prev.vy / 5), hard: c.hard });
     } else if (next.grounded && prev.grounded && Math.abs(next.speed) > 0.12) {
-      // Quatre appuis par cycle de foulée.
-      for (const q of [0, 0.25, 0.5, 0.75]) {
+      // Quatre appuis par cycle de foulée (deux pour un humain : pied gauche, pied droit).
+      for (const q of c.feet === 2 ? [0.25, 0.75] : [0, 0.25, 0.5, 0.75]) {
         if (crossed(prev.flapPhase, next.flapPhase, q * TAU)) {
           events.push({ kind: 'patte', size: c.size, strength: Math.min(1, 0.25 + (Math.abs(next.speed) / c.runSpeed) * 0.75), hard: c.hard });
           break;

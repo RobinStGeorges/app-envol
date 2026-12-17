@@ -1,23 +1,28 @@
 <script lang="ts">
   // Commandes tactiles : joystick sous le pouce gauche, bouton « battre des ailes » sous le pouce droit.
-  // Le joystick apparaît là où le doigt se pose (plus confortable que fixe).
-  import { readStick, NEUTRAL, type Controls } from './controls';
+  // Le joystick apparaît là où le doigt se pose (plus confortable que fixe). La moitié droite de l'écran
+  // (hors boutons) est un second joystick qui tourne la vue (araignée : vise le fil).
+  import { readLookStick, readStick, NEUTRAL, type Controls } from './controls';
 
   let {
     invertY = false,
     canHover = false,
     walker = false,
+    human = false,
     climber = false,
     perched = false,
     onstick,
     onflap,
     onhover,
     onland,
+    onlook,
   }: {
     invertY?: boolean;
     canHover?: boolean;
     /** Chat : bouton « sauter » à la place de « battre des ailes », « courir » (maintenir), pas de « se poser ». */
     walker?: boolean;
+    /** Personnage humain : bouton « sauter » ⤴️. */
+    human?: boolean;
     /** Araignée : bouton 🕸️ (tirer / lâcher le fil) en plus. */
     climber?: boolean;
     perched?: boolean;
@@ -25,6 +30,8 @@
     onflap: (on: boolean) => void;
     onhover?: (on: boolean) => void;
     onland?: (on: boolean) => void;
+    /** Joystick de vue : vitesse de rotation [droite, haut]. */
+    onlook?: (v: [number, number]) => void;
   } = $props();
   let hovering = $state(false);
 
@@ -59,6 +66,35 @@
     knob = { x: 0, y: 0 };
     onstick(NEUTRAL);
   }
+  // Joystick de vue (moitié droite).
+  let lookPointer = $state<number | null>(null);
+  let lookOrigin = $state({ x: 0, y: 0 });
+  let lookKnob = $state({ x: 0, y: 0 });
+  function lookDown(e: PointerEvent) {
+    if (lookPointer !== null) return;
+    lookPointer = e.pointerId;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    lookOrigin = { x: e.clientX, y: e.clientY };
+    lookKnob = { x: 0, y: 0 };
+  }
+  function lookMove(e: PointerEvent) {
+    if (e.pointerId !== lookPointer) return;
+    let dx = e.clientX - lookOrigin.x;
+    let dy = e.clientY - lookOrigin.y;
+    const len = Math.hypot(dx, dy);
+    if (len > RADIUS) {
+      dx = (dx / len) * RADIUS;
+      dy = (dy / len) * RADIUS;
+    }
+    lookKnob = { x: dx, y: dy };
+    onlook?.(readLookStick(dx, dy, RADIUS));
+  }
+  function lookUp(e: PointerEvent) {
+    if (e.pointerId !== lookPointer) return;
+    lookPointer = null;
+    lookKnob = { x: 0, y: 0 };
+    onlook?.([0, 0]);
+  }
   function flap(on: boolean) {
     flapping = on;
     onflap(on);
@@ -83,10 +119,26 @@
   {/if}
 </div>
 
+<div
+  class="look-zone"
+  role="application"
+  aria-label={climber ? 'Joystick de vue : glisser pour viser avec le fil' : 'Joystick de vue : glisser pour regarder autour'}
+  onpointerdown={lookDown}
+  onpointermove={lookMove}
+  onpointerup={lookUp}
+  onpointercancel={lookUp}
+>
+  {#if lookPointer !== null}
+    <div class="stick" style:left="{lookOrigin.x}px" style:top="{lookOrigin.y}px">
+      <div class="knob" style:transform="translate({lookKnob.x}px, {lookKnob.y}px)"></div>
+    </div>
+  {/if}
+</div>
+
 <button
   class="flap"
   class:on={flapping}
-  aria-label={walker ? 'Sauter' : 'Battre des ailes'}
+  aria-label={walker || human ? 'Sauter' : 'Battre des ailes'}
   onpointerdown={(e) => {
     e.preventDefault();
     flap(true);
@@ -96,7 +148,7 @@
   onpointerleave={() => flap(false)}
   oncontextmenu={(e) => e.preventDefault()}
 >
-  {walker ? '🐾' : '🪽'}
+  {human ? '⤴️' : walker ? '🐾' : '🪽'}
 </button>
 
 <div class="extra">
@@ -187,6 +239,14 @@
     bottom: 0;
     width: 55%;
     height: 70%;
+    touch-action: none;
+  }
+  .look-zone {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 45%;
+    height: 82%;
     touch-action: none;
   }
   .hint {

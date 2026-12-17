@@ -4,6 +4,7 @@ import {
   DEFAULT_BINDINGS,
   firstPad,
   mergeControls,
+  mouseLook,
   NEUTRAL,
   readGamepad,
   readKeyboard,
@@ -19,6 +20,10 @@ export interface InputHubOptions {
   tilt: boolean;
   tiltNeutral: Tilt | null;
   bindings?: Bindings;
+  /** Élément du jeu (canevas) : un clic dessus capture la souris pour tourner la vue. */
+  lookElement?: HTMLElement | null;
+  /** Sensibilité de la souris (rad par pixel). */
+  mouseSensitivity?: number;
 }
 
 export interface InputHub {
@@ -29,6 +34,10 @@ export interface InputHub {
   setTouchFlap(on: boolean): void;
   setTouchHover(on: boolean): void;
   setTouchLand(on: boolean): void;
+  /** Joystick de vue (moitié droite de l'écran tactile) : vitesse [droite, haut], -1..1. */
+  setTouchLook(v: [number, number]): void;
+  /** Rend la souris (pause, fin de partie). */
+  releaseMouse(): void;
   /** Dernière inclinaison lue (pour le calibrage). */
   lastTilt(): Tilt | null;
   setOptions(o: Partial<InputHubOptions>): void;
@@ -73,6 +82,35 @@ export function createInputHub(opts: InputHubOptions): InputHub {
   let touchHover = false;
   let touchLand = false;
   let mouseRight = false;
+  let touchLook: [number, number] = [0, 0];
+  let mouseDX = 0;
+  let mouseDY = 0;
+  let dragging = false;
+  const el = () => o.lookElement ?? null;
+  const locked = () => typeof document !== 'undefined' && !!el() && document.pointerLockElement === el();
+  // Souris : un clic sur le jeu la capture (le pointeur disparaît, Échap la rend) ; sinon, glisser avec le
+  // bouton gauche enfoncé tourne aussi la vue.
+  const onPointerDown = (e: PointerEvent) => {
+    const t = el();
+    if (e.pointerType !== 'mouse' || e.button !== 0 || !t || e.target !== t) return;
+    dragging = true;
+    if (!locked()) {
+      try {
+        const r = t.requestPointerLock?.() as unknown as Promise<void> | undefined;
+        r?.catch?.(() => {});
+      } catch {
+        // Capture refusée (iframe, navigateur) : on garde le glisser.
+      }
+    }
+  };
+  const onPointerUp = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button === 0) dragging = false;
+  };
+  const onMouseMove = (e: MouseEvent) => {
+    if (!locked() && !(dragging && e.target === el())) return;
+    mouseDX += e.movementX || 0;
+    mouseDY += e.movementY || 0;
+  };
   let tilt: Tilt | null = null;
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -85,6 +123,7 @@ export function createInputHub(opts: InputHubOptions): InputHub {
   const onBlur = () => {
     keys.clear();
     mouseRight = false;
+    dragging = false;
   };
   // Clic droit (araignée : tirer / lâcher le fil) ; pas de menu contextuel pendant le jeu.
   const onMouseDown = (e: MouseEvent) => {
@@ -105,11 +144,21 @@ export function createInputHub(opts: InputHubOptions): InputHub {
   window.addEventListener('mousedown', onMouseDown);
   window.addEventListener('mouseup', onMouseUp);
   window.addEventListener('contextmenu', onContext);
+  window.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('mousemove', onMouseMove);
 
   return {
     read() {
       const pad = firstPad(getPads());
+      const mouse: Controls = { turn: 0, climb: 0, flap: false };
+      if (mouseDX || mouseDY) {
+        mouse.lookDelta = mouseLook(mouseDX, mouseDY, o.mouseSensitivity ?? 0.0028);
+        mouseDX = mouseDY = 0;
+      }
+      if (touchLook[0] || touchLook[1]) mouse.look = touchLook;
       return mergeControls(
+        mouse,
         readGamepad(pad, o.invertY, o.bindings ?? DEFAULT_BINDINGS),
         readKeyboard(keys, o.invertY, o.bindings ?? DEFAULT_BINDINGS),
         touch,
@@ -121,6 +170,12 @@ export function createInputHub(opts: InputHubOptions): InputHub {
     setTouchFlap: (on) => (touchFlap = on),
     setTouchHover: (on) => (touchHover = on),
     setTouchLand: (on) => (touchLand = on),
+    setTouchLook: (v) => (touchLook = v),
+    releaseMouse() {
+      dragging = false;
+      mouseDX = mouseDY = 0;
+      if (locked()) document.exitPointerLock?.();
+    },
     lastTilt: () => tilt,
     setOptions: (p) => (o = { ...o, ...p }),
     pad: () => firstPad(getPads()),
@@ -132,6 +187,10 @@ export function createInputHub(opts: InputHubOptions): InputHub {
       window.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('mouseup', onMouseUp);
       window.removeEventListener('contextmenu', onContext);
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('mousemove', onMouseMove);
+      if (locked()) document.exitPointerLock?.();
     },
   };
 }

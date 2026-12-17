@@ -3,7 +3,8 @@
   // utilisé par l'app (derrière Gate) et par le bac à sable de dev.
   import { onMount } from 'svelte';
   import { birdById, decorById } from './catalog';
-  import { loadSettings, saveSettings, type Settings } from './settings';
+  import { loadSettings, qualityFor, saveSettings, type Settings } from './settings';
+  import { isPhone } from './device';
   import Home from './Home.svelte';
   import ChoixOiseau from './ChoixOiseau.svelte';
   import { loadRecords } from './missions';
@@ -49,7 +50,7 @@
       {settings}
       onexit={() => go('oiseau')}
       oncalibrate={(n) => update({ ...settings, tiltNeutral: n })}
-      onstandard={() => update({ ...settings, graphics: 'standard' })}
+      onstandard={() => update({ ...settings, graphics: qualityFor(settings, isPhone()) === 'max' ? 'normal' : 'bas' })}
       onbindings={(b) => update({ ...settings, bindings: b })}
       oncamera={(c) => update({ ...settings, camera: c })}
       onaudio={(a) => update({ ...settings, audio: a })}

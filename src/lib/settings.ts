@@ -13,7 +13,7 @@ export interface Settings {
   invertY: boolean;
   /** Vibrations au battement d'ailes. */
   vibrate: boolean;
-  /** Graphismes : auto = réalistes sur PC, standard sur téléphone. */
+  /** Qualité des graphismes : bas, normal, max (réaliste, PC seulement) ; auto = max sur PC, normal sur téléphone. */
   graphics: Graphics;
   /** Association des touches (clavier et manette). */
   bindings: Bindings;
@@ -67,7 +67,9 @@ export const CAMERA_LIMITS = { fov: [-25, 30], distance: [0.6, 4], height: [-10,
 const clamp = (v: unknown, [lo, hi]: readonly [number, number], d: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
 
-export type Graphics = 'auto' | 'standard' | 'realiste';
+export type Quality = 'bas' | 'normal' | 'max';
+export type Graphics = 'auto' | Quality;
+export const QUALITIES: Quality[] = ['bas', 'normal', 'max'];
 
 export const DEFAULTS: Settings = {
   bird: 'mesange',
@@ -85,10 +87,25 @@ export const DEFAULTS: Settings = {
   resolution: 'haute',
 };
 
-/** Faut-il activer les graphismes réalistes ? Jamais sur téléphone (trop lourd). */
+/**
+ * Qualité réellement utilisée : « auto » = max sur PC, normal sur téléphone ; max (graphismes réalistes,
+ * ~5 Mo, carte graphique) jamais sur téléphone.
+ */
+export function qualityFor(s: Pick<Settings, 'graphics'>, isPhone: boolean): Quality {
+  const q = s.graphics === 'auto' ? (isPhone ? 'normal' : 'max') : s.graphics;
+  return isPhone && q === 'max' ? 'normal' : q;
+}
+
+/** Faut-il activer les graphismes réalistes (qualité max) ? Jamais sur téléphone (trop lourd). */
 export function useRealistic(s: Pick<Settings, 'graphics'>, isPhone: boolean): boolean {
-  if (isPhone) return false;
-  return s.graphics !== 'standard';
+  return qualityFor(s, isPhone) === 'max';
+}
+
+/** Anciens réglages : « standard » → normal, « réaliste » → max. */
+export function parseGraphics(v: unknown): Graphics {
+  if (v === 'standard') return 'normal';
+  if (v === 'realiste') return 'max';
+  return v === 'bas' || v === 'normal' || v === 'max' ? v : 'auto';
 }
 
 const KEY = 'envol:settings';
@@ -109,7 +126,7 @@ export function parseSettings(raw: unknown): Settings {
     tiltNeutral,
     invertY: bool('invertY'),
     vibrate: bool('vibrate'),
-    graphics: o.graphics === 'standard' || o.graphics === 'realiste' ? o.graphics : 'auto',
+    graphics: parseGraphics(o.graphics),
     bindings: parseBindings(o.bindings),
     camera: parseCamera(o.camera),
     audio: parseAudio(o.audio),

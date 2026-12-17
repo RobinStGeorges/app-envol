@@ -6,7 +6,7 @@
   import { ACTION_LABELS, ACTIONS, DEFAULT_BINDINGS, SLOTS, assign, type Action, type Bindings } from './controls';
   import { keyLabel, loadKeyboardLayout, padLabel } from './keyLabels';
   import { watchPadButtons } from './padMenu';
-  import { CAMERA_LIMITS, DEFAULTS, RESOLUTIONS, SPEED_LIMITS, type AudioSettings, type CameraSettings, type MondeSettings, type Resolution, type SpeedSettings } from './settings';
+  import { CAMERA_LIMITS, DEFAULTS, QUALITIES, RESOLUTIONS, SPEED_LIMITS, type AudioSettings, type CameraSettings, type MondeSettings, type Quality, type Resolution, type SpeedSettings } from './settings';
 
   let {
     section,
@@ -27,6 +27,9 @@
     onmonde,
     resolution,
     onresolution,
+    quality,
+    phone = false,
+    onquality,
   }: {
     section: 'camera' | 'vol' | 'son' | 'image' | 'monde' | 'touches';
     bindings: Bindings;
@@ -50,7 +53,17 @@
     onmonde: (m: MondeSettings) => void;
     resolution: Resolution;
     onresolution: (r: Resolution) => void;
+    /** Qualité des graphismes (bas / normal / max) ; la changer relance la partie. */
+    quality?: Quality;
+    phone?: boolean;
+    onquality?: (q: Quality) => void;
   } = $props();
+  const Q_LABEL: Record<Quality, string> = { bas: 'Bas', normal: 'Normal', max: 'Max' };
+  const Q_HELP: Record<Quality, string> = {
+    bas: 'Le plus léger : pas d’ombres, décor simplifié.',
+    normal: 'Ombres du soleil, végétation détaillée, animaux et personnages soignés.',
+    max: 'Graphismes réalistes : ciel, vrais arbres, herbe, eau (PC avec carte graphique).',
+  };
   const RES_LABEL: Record<Resolution, string> = { basse: 'Basse', moyenne: 'Moyenne', haute: 'Haute' };
   const RES_HELP: Record<Resolution, string> = {
     basse: 'Image moins fine, 60 images/s au plus : la batterie dure le plus longtemps.',
@@ -173,6 +186,18 @@
         oninput={(e) => onaudio({ ...audio, effects: +e.currentTarget.value, muted: false })} />
     </label>
   {:else if section === 'image'}
+    {#if quality && onquality}
+      <h4 class="sub">Qualité des graphismes</h4>
+      <div class="seg" role="radiogroup" aria-label="Qualité des graphismes">
+        {#each QUALITIES as q (q)}
+          <button class="fc-btn" class:on={quality === q} role="radio" aria-checked={quality === q} disabled={q === 'max' && phone} onclick={() => onquality(q)}
+            >{Q_LABEL[q]}{q === 'max' && phone ? ' (PC)' : ''}</button
+          >
+        {/each}
+      </div>
+      <p class="fc-muted small">{Q_HELP[quality]} Changer la qualité relance la partie.</p>
+      <h4 class="sub">Résolution</h4>
+    {/if}
     <div class="seg" role="radiogroup" aria-label="Résolution">
       {#each RESOLUTIONS as r (r)}
         <button class="fc-btn" class:on={resolution === r} role="radio" aria-checked={resolution === r} onclick={() => onresolution(r)}>{RES_LABEL[r]}</button>
@@ -367,6 +392,10 @@
     background: var(--ev-soft);
     color: var(--ev-soft-text);
     border: 2px solid var(--fc-primary);
+  }
+  .sub {
+    margin: 0.6rem 0 0.2rem;
+    font-size: 0.95rem;
   }
   .seg {
     display: flex;

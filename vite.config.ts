@@ -28,7 +28,7 @@ function ezTreeTextures(): Plugin {
 // nouvelle version soit téléchargée tout de suite, au lieu de resservir une fois l'ancienne depuis le cache.
 function assetVersions(): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const dir of ['cartes', 'oiseaux', 'apercus']) {
+  for (const dir of ['cartes', 'oiseaux', 'apercus', 'textures']) {
     let files: string[] = [];
     try {
       files = readdirSync(`public/${dir}`);

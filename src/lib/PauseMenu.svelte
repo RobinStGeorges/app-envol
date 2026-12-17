@@ -5,7 +5,8 @@
   // manette (↑↓ choisir, A valider, ←→ régler, LB/RB onglets, B retour) et au toucher (cibles ≥ 48 px).
   import { onMount, tick } from 'svelte';
   import { birdById, type BirdSpec, type DecorSpec } from './catalog';
-  import type { AudioSettings, CameraSettings, MondeSettings, Resolution, Settings, SpeedSettings } from './settings';
+  import { qualityFor, type AudioSettings, type CameraSettings, type MondeSettings, type Resolution, type Settings, type SpeedSettings } from './settings';
+  import { isPhone } from './device';
   import { XBOX, type Action, type Bindings } from './controls';
   import { watchPadButtons } from './padMenu';
   import KeyBindings from './KeyBindings.svelte';
@@ -327,7 +328,8 @@
         {:else}
           <KeyBindings section={tab} bindings={settings.bindings} onchange={onbindings} oncapture={(c) => (capturing = c)}
             camera={settings.camera} {baseFov} {oncamera} audio={settings.audio} {onaudio} speed={settings.speed} {onspeed}
-            baseSpeed={bird.speed} walker={!!bird.walker} monde={settings.monde} {onmonde} resolution={settings.resolution} {onresolution} />
+            baseSpeed={bird.speed} walker={!!bird.walker} monde={settings.monde} {onmonde} resolution={settings.resolution} {onresolution}
+            quality={qualityFor(settings, isPhone())} phone={isPhone()} onquality={(q) => onpatch({ graphics: q })} />
         {/if}
       </div>
     </div>
