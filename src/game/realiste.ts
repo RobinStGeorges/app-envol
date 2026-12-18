@@ -4,6 +4,7 @@
 import { addStrata } from './canyon';
 import * as THREE from 'three';
 import { addMatieres, loadMatieres, type Matiere } from './matieres';
+import { aoScale, shareDepth } from './occlusion';
 import { assetUrl } from '../lib/assets';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -531,10 +532,16 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
 
   // ---------- Post-traitement ----------
   const size = renderer.getSize(new THREE.Vector2());
-  const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+  // Le tampon principal garde sa profondeur : l'occlusion la relit au lieu de redessiner toute la scène.
+  const rt = new THREE.WebGLRenderTarget(size.x, size.y, {
+    type: THREE.HalfFloatType,
+    samples: 4,
+    depthTexture: new THREE.DepthTexture(size.x, size.y),
+  });
   const composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
-  const gtao = new GTAOPass(scene, camera, size.x, size.y);
+  const gtao = new GTAOPass(scene, camera, size.x, size.y, { depthTexture: rt.depthTexture! });
+  shareDepth(gtao);
   gtao.updateGtaoMaterial({ radius: Math.min(2, Math.max(0.12, ctx.wingspan * 1.2)), distanceExponent: 1, thickness: 1, scale: 1 });
   gtao.blendIntensity = 0.9;
   // Dans la maison, l'occlusion noircit les petits objets (ampoules) et bruite les arêtes : désactivée.
@@ -549,6 +556,14 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   if (import.meta.env.DEV) (window as unknown as { __envolFx?: unknown }).__envolFx = { gtao, bloom, composer };
+  // Occlusion à la taille réelle de l'image (pixels physiques), à demi-résolution sur les très grands écrans.
+  const sizeAo = () => {
+    const w = composer.renderTarget1.width;
+    const h = composer.renderTarget1.height;
+    const k = aoScale(w, h);
+    gtao.setSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+  };
+  sizeAo();
 
   // ---------- Boucle ----------
   const snap = shadowSize / 2048;
@@ -623,6 +638,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
     },
     setPixelRatio(pr) {
       composer.setPixelRatio(pr);
+      sizeAo();
     },
     adopt(root) {
       root.traverse((o) => {
@@ -650,7 +666,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
     },
     resize(w, h) {
       composer.setSize(w, h);
-      gtao.setSize(w, h);
+      sizeAo();
     },
     dispose() {
       grass.dispose();

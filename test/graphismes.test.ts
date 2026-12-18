@@ -236,3 +236,36 @@ describe('pelouses de la maison (herbe du mode Max)', () => {
     expect(isBush({ kind: 'houppier', c: [0, 3, 0], r: [1, 1, 1], color: [0, 0, 0], trunk: { x: 0, z: 0, y0: 0, r: 0.1 } })).toBe(false);
   });
 });
+
+import { aoScale, shareDepth } from '../src/game/occlusion';
+
+describe('occlusion ambiante (Max)', () => {
+  it('pleine résolution en 1080p, moitié sur les très grands écrans', () => {
+    expect(aoScale(1920, 1080)).toBe(1);
+    expect(aoScale(2560, 1440)).toBe(0.5);
+    expect(aoScale(3840, 2160)).toBe(0.5);
+  });
+
+  it('suit la profondeur du tampon lu à chaque image', () => {
+    const mk = () => ({ uniforms: { tDepth: { value: null as unknown } } });
+    const seen: unknown[] = [];
+    const fake = {
+      gtaoMaterial: mk(),
+      pdMaterial: mk(),
+      depthRenderMaterial: mk(),
+      depthTexture: null as unknown,
+      render(this: { gtaoMaterial: { uniforms: { tDepth: { value: unknown } } } }) {
+        seen.push(this.gtaoMaterial.uniforms.tDepth.value);
+      },
+    };
+    shareDepth(fake as never);
+    const a = { depthTexture: { id: 'a' } };
+    const b = { depthTexture: { id: 'b' } };
+    const r = fake.render as unknown as (...x: unknown[]) => void;
+    r(null, b, a, 0, false);
+    r(null, a, b, 0, false);
+    expect(seen).toEqual([a.depthTexture, b.depthTexture]);
+    expect(fake.pdMaterial.uniforms.tDepth.value).toBe(b.depthTexture);
+    expect(fake.depthTexture).toBe(b.depthTexture);
+  });
+});
