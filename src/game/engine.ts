@@ -9,7 +9,8 @@ import { buildRays } from './rayons';
 import type { BirdSpec, DecorSpec } from '../lib/catalog';
 import type { Controls } from '../lib/controls';
 import { buildBird, type BirdModel } from './bird';
-import { initialState, step, WALK, type FlightState } from './flight';
+import { chargeLevel, CHARGE_PLANT, initialState, step, WALK, type FlightState } from './flight';
+import { createJumpFx, type JumpFx } from './sautFx';
 import { buildWorld, type WorldInfo } from './world';
 import { buildThermalVisuals, liftAt, thermalsFor } from './thermiques';
 import { buildSky, SkyClock, type SkyState } from './ciel';
@@ -51,6 +52,8 @@ export interface EngineOptions {
   /** Bruitages de l'animal joué (battements d'ailes, pas) et bourdonnement du colibri (0..1, chaque image). */
   onSfx?: (e: Sfx) => void;
   onHum?: (level: number) => void;
+  /** Humains : saut chargé en cours (0 = rien, 1 = prêt), pour la jauge et le grondement. */
+  onCharge?: (level: number) => void;
   /** Message bref pour l'écran (« Pincé par un crabe ! »…). */
   onNotice?: (text: string) => void;
   /** La caméra passe sous l'eau ou en ressort. */
@@ -97,6 +100,9 @@ export function pixelRatioFor(r: Resolution, devicePixelRatio: number): number {
   const full = Math.min(Math.max(devicePixelRatio || 1, 1), 2);
   return Math.max(0.5, full * (r === 'haute' ? 1 : r === 'moyenne' ? 0.75 : 0.5));
 }
+
+/** Humains : hauteur du double saut (m), du saut chargé (m) et durée d'appui pour le charger (s). */
+export const HUMAN_JUMP = { double: 0.9, super: 30, charge: 3 };
 
 /** Vue libre : vitesse de rotation maximale (rad/s, joystick et stick) et limites de hauteur (rad). */
 export const LOOK = { rateYaw: 2.6, ratePitch: 1.8, minPitch: -1.1, maxPitch: 1.2, mouse: 0.0028 };
@@ -279,8 +285,15 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   let bird: BirdModel;
   let spider: SpiderModel | null = null;
   if (human) {
-    const { buildHuman } = await import('./humain');
-    bird = buildHuman(o.bird, cam.radius);
+    // Modèle Blender (texture peinte, squelette) ; à défaut (hors ligne, fichier absent), la version construite en code.
+    try {
+      if (!o.bird.model) throw new Error('pas de modèle');
+      const { loadGltfHuman } = await import('./gltfHumain');
+      bird = await loadGltfHuman(o.bird, assetUrl(`oiseaux/${o.bird.model}-${o.detail ?? 'pc'}.glb`), { radius: cam.radius });
+    } catch {
+      const { buildHuman } = await import('./humain');
+      bird = buildHuman(o.bird, cam.radius);
+    }
   } else if (climber) {
     const sm = buildSpider(o.bird.wingspan);
     spider = sm;
@@ -376,6 +389,12 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   // ---------- Ombres du soleil (qualité normale ; le mode réaliste a les siennes) ----------
   const wantShadows = world.shadows ?? (!realistic && quality === 'normal');
   const shadows = wantShadows ? setupShadows(renderer, scene, { mobile, ground: world.ground, water: world.water }) : null;
+  // Humains : traînée lumineuse, cercle de charge, ondes de choc des sauts (sautFx.ts).
+  const jumpFx: JumpFx | null = human ? createJumpFx(scene, { mobile }) : null;
+  const jumpFeet = new THREE.Vector3();
+  const jumpChest = new THREE.Vector3();
+  let lastCharge = -1;
+  let shake = 0;
   shadows?.flag(scene);
   fx?.adopt(scene);
   world.adopt?.(scene);
@@ -497,11 +516,12 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     worldRadius: world.radius,
     centerX: world.centerX,
     centerZ: world.centerZ,
-    ceiling: world.ceiling,
+    // Le saut chargé des humains monte à 30 m : plafond relevé pour eux (la maison plafonne à 30 m pour les oiseaux).
+    ceiling: human ? Math.max(world.ceiling, HUMAN_JUMP.super + 20) : world.ceiling,
     radius: cam.radius,
     collide: humanCollide ?? (colliders ? colliders.resolve : undefined),
     walkTune: human
-      ? { run: 3.2, back: 0.5, jump: 0.45, runJump: 0.55, stepUp: 0.24, strideWalk: humanH * 0.8, strideRun: humanH * 1.6 }
+      ? { run: 3.2, back: 0.5, jump: 0.45, runJump: 0.55, stepUp: 0.24, strideWalk: humanH * 0.8, strideRun: humanH * 1.6, doubleJump: HUMAN_JUMP.double, superJump: HUMAN_JUMP.super, charge: HUMAN_JUMP.charge }
       : undefined,
     canHover: !!o.bird.canHover,
     wingspan: o.bird.wingspan,
@@ -583,6 +603,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const ovR = new THREE.Vector3();
   const aimProj = new THREE.Vector3();
   let aimKey = '';
+  let superCam = 0;
+  let firstPerson = false;
   const placeCamera = (dt: number, snap = false) => {
     // Caméra derrière l'oiseau, dans son repère : en vol elle suit l'assiette (looping compris, la tête en bas avec lui).
     const p = state.mode === 'fly' || state.mode === 'swim' ? state.pitch : 0;
@@ -605,7 +627,11 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     }
     // Point suivi : le centre de l'animal, ou la poitrine d'un humain (plus haut que la sphère des pieds).
     const ox = state.x, oy = state.y + (base.pivot ?? 0), oz = state.z;
-    target.set(ox - fx * cam.back + ux * cam.up, oy - fy * cam.back + uy * cam.up, oz - fz * cam.back + uz * cam.up);
+    // Saut chargé : la caméra recule et monte un peu pour qu'on voie le monde d'en haut.
+    const high = human && state.jumpKind === 'super' ? Math.min(1, Math.max(0, (state.y - groundAt(state.x, state.z) - 1.5) / 10)) : 0;
+    superCam += (high - superCam) * Math.min(1, dt * 2.5);
+    const back = cam.back * (1 + 0.9 * superCam), up = cam.up + humanH * 0.7 * superCam;
+    target.set(ox - fx * back + ux * up, oy - fy * back + uy * up, oz - fz * back + uz * up);
     // Araignée : si un mur est derrière elle (elle vient de passer une arête), la caméra passe au-dessus d'elle,
     // le long de sa normale, plutôt que de se coller contre elle.
     if (climber && colliders && colliders.blocked(target, cam.near * 1.1)) {
@@ -628,6 +654,32 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
           break;
         }
       }
+    }
+    if (human && colliders) {
+      // Jamais dans le corps : un mur juste derrière rapprocherait la caméra jusque dans la poitrine (on ne
+      // verrait plus le buste). Trop près : au-dessus de la tête ; bouché aussi (plafond bas) : vue à hauteur
+      // des yeux, personnage caché.
+      const d = Math.hypot(target.x - ox, target.y - oy, target.z - oz);
+      const minD = humanH * (firstPerson ? 0.5 : 0.36);
+      if (d < minD) {
+        probe.x = ox - fx * humanH * 0.18;
+        probe.y = oy + humanH * 0.4;
+        probe.z = oz - fz * humanH * 0.18;
+        let free = !colliders.blocked(probe, cam.near * 2 + 0.01);
+        for (let i = 1; free && i < 4; i++) {
+          const k = i / 4;
+          free = !colliders.blocked({ x: ox + (probe.x - ox) * k, y: oy + (probe.y - oy) * k, z: oz + (probe.z - oz) * k }, cam.near * 2 + 0.01);
+        }
+        if (free) {
+          target.set(probe.x, probe.y, probe.z);
+          firstPerson = false;
+        } else {
+          target.set(ox + fx * 0.1, state.y - params.radius + humanH * 0.93, oz + fz * 0.1);
+          firstPerson = true;
+        }
+        snap = true;
+      } else firstPerson = false;
+      bird.root.visible = !firstPerson;
     }
     // Sous l'eau, la caméra peut descendre jusqu'au fond.
     const minY = (state.mode === 'swim' && world.seabed ? world.seabed(target.x, target.z) : groundAt(target.x, target.z)) + cam.near * 3;
@@ -742,7 +794,43 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
         bird.root.rotation.set(state.pitch, state.yaw, state.roll);
         bird.animate(state, c.flap || (!!c.hover && !o.bird.canHover)); // en freinant, l'oiseau bat des ailes
       }
+      if (jumpFx) {
+        // Sauts des humains : départs, réception du grand saut, traînée, cercle de charge, sons.
+        const feetY = state.y - params.radius;
+        jumpFeet.set(state.x, feetY, state.z);
+        const lvl = state.grounded && (state.charge ?? 0) > CHARGE_PLANT * 0.5 ? chargeLevel(state, params) : 0;
+        jumpFx.charge(lvl, jumpFeet, feetY);
+        const r = Math.round(lvl * 50) / 50;
+        if (r !== lastCharge) {
+          lastCharge = r;
+          o.onCharge?.(r);
+        }
+        if (state.jumpKind === 'super' && prev.jumpKind !== 'super') {
+          jumpFx.launch('super', jumpFeet, prev.y - params.radius);
+          o.onSfx?.({ kind: 'saut', size: humanH, strength: 1, super: true });
+        } else if (state.jumpKind === 'double' && prev.jumpKind !== 'double') {
+          jumpFx.launch('double', jumpFeet, feetY);
+          o.onSfx?.({ kind: 'saut', size: humanH, strength: 0.7 });
+        }
+        if (prev.jumpKind === 'super' && !state.jumpKind && state.grounded) {
+          const k = Math.min(1, Math.abs(prev.vy) / 22);
+          jumpFx.land(jumpFeet, feetY, k);
+          o.onSfx?.({ kind: 'impact', size: humanH, strength: 0.5 + 0.5 * k });
+          shake = Math.max(shake, 0.12 * k);
+        }
+        // Traînée : au niveau du ventre (le salto tourne autour du bassin).
+        jumpChest.set(state.x, feetY + humanH * 0.56, state.z);
+        const trailKind = state.jumpKind === 'super' ? 'super' : state.jumpKind === 'double' && (state.jumpT ?? 9) < 0.75 ? 'double' : false;
+        jumpFx.trail(jumpChest, trailKind);
+      }
       placeCamera(dt);
+      if (shake > 0) {
+        // Tremblement de la caméra à la réception du grand saut.
+        shake = Math.max(0, shake - dt * 0.35);
+        camera.position.x += (Math.random() - 0.5) * shake;
+        camera.position.y += (Math.random() - 0.5) * shake;
+      }
+      jumpFx?.update(dt, camera);
       world.update?.(dt, camera, state);
       // Heure et météo : la carte de nuit garde ses lumières (seule la météo y joue).
       windTime.value += dt;
@@ -877,6 +965,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     (window as unknown as { __envolLiving?: unknown }).__envolLiving = { get wild() { return wild; }, get fauna() { return fauna; }, thermals, groundAt, spiderSurface, webcast };
     (window as unknown as { __envolBird?: unknown }).__envolBird = bird.root;
     (window as unknown as { __envolRenderer?: unknown }).__envolRenderer = renderer;
+    (window as unknown as { __envolOrbit?: unknown }).__envolOrbit = orbit; // vue libre (captures : idle très négatif = pas de retour)
     // Ce qu'il y a sous un point de l'écran (0..1) : objet, matériau, point touché, couleur du sommet.
     (window as unknown as { __envolPick?: unknown }).__envolPick = (sx: number, sy: number) => {
       const rc = new THREE.Raycaster();
@@ -1022,6 +1111,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       ro.disconnect();
       document.removeEventListener('visibilitychange', onVis);
       fx?.dispose();
+      jumpFx?.dispose();
       mission?.dispose();
       living.forEach((d) => d.dispose());
       visionChain?.dispose();

@@ -12,6 +12,7 @@
     human = false,
     climber = false,
     perched = false,
+    charge = 0,
     onstick,
     onflap,
     onhover,
@@ -27,6 +28,8 @@
     /** Araignée : bouton 🕸️ (tirer / lâcher le fil) en plus. */
     climber?: boolean;
     perched?: boolean;
+    /** Humains : saut chargé en cours (0..1), anneau autour du bouton « sauter ». */
+    charge?: number;
     onstick: (c: Controls) => void;
     onflap: (on: boolean) => void;
     onhover?: (on: boolean) => void;
@@ -149,7 +152,12 @@
   onpointerleave={() => flap(false)}
   oncontextmenu={(e) => e.preventDefault()}
 >
-  {#if human}⤴️{:else if walker}🐾{:else}<Icon nom="aile" taille="46px" />{/if}
+  {#if human}<Icon nom="saut" taille="44px" />{:else if walker}🐾{:else}<Icon nom="aile" taille="46px" />{/if}
+  {#if human && charge > 0}
+    <svg class="charge" class:pret={charge > 0.97} viewBox="0 0 100 100" aria-hidden="true">
+      <circle cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="{charge * 100} 100" />
+    </svg>
+  {/if}
 </button>
 
 <div class="extra">
@@ -304,6 +312,24 @@
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
+  }
+  .flap .charge {
+    position: absolute;
+    inset: -7px;
+    width: calc(100% + 14px);
+    height: calc(100% + 14px);
+    transform: rotate(-90deg);
+    pointer-events: none;
+  }
+  .flap .charge circle {
+    fill: none;
+    stroke: #ffb648;
+    stroke-width: 7;
+    stroke-linecap: round;
+    filter: drop-shadow(0 0 4px rgba(255, 182, 72, 0.8));
+  }
+  .flap .charge.pret circle {
+    stroke: #fff1d0;
   }
   .flap.on {
     color: var(--ev-encre);

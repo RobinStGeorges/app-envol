@@ -3,7 +3,7 @@
 // et ombres de contact peintes au sol (la « lumière précalculée » du téléphone).
 import * as THREE from 'three';
 import { mulberry32 } from '../game/terrain';
-import type { Plant } from '../game/vegetationMaison';
+import { fleurDe, type Plant } from '../game/vegetationMaison';
 import { PALETTE, harmonise } from './palette';
 import { toonMat } from './toon';
 
@@ -78,6 +78,70 @@ function addQuad(q: Quads, p: THREE.Vector3, n: THREE.Vector3, c: THREE.Color, s
   q.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
 }
 
+/**
+ * Touffe d'un massif fleuri, à la place de la boule de la maquette : feuillage en panneaux sur un dôme posé au
+ * sol, et fleurs selon l'espèce (d'après la couleur) — dahlia : quelques grosses fleurs sur tiges hautes ;
+ * saponaire : coussin couvert de petites fleurs roses ; lavande : épis violets au-dessus d'un feuillage gris-vert ;
+ * thym : coussin bas semé de toutes petites fleurs lilas.
+ */
+function addFlowerClump(p: Plant, leaves: Quads, blooms: Quads, rnd: () => number, proxies: THREE.BufferGeometry[], decals: THREE.Matrix4[]) {
+  const [cx, cy, cz] = p.c;
+  const [rx, ry, rz] = p.r;
+  const kind = fleurDe(p.color);
+  const y0 = cy - ry; // pied de la touffe
+  const H = ry * 2 * (kind === 'dahlia' ? 0.62 : kind === 'thym' ? 0.5 : 0.72); // hauteur du feuillage
+  const R = Math.max(rx, rz) * (kind === 'thym' ? 1.25 : 1.1);
+  const v = new THREE.Vector3(), n = new THREE.Vector3(), col = new THREE.Color(), pos = new THREE.Vector3();
+  const green = kind === 'lavande' || kind === 'thym' ? C('#8FA27A') : kind === 'dahlia' ? C(PALETTE.feuillageProfond).lerp(C(PALETTE.feuillage), 0.4) : C(PALETTE.feuillage);
+  const light = C(PALETTE.herbeSoleil);
+  const nLeaf = Math.round((kind === 'thym' ? 26 : 20) + R * 40);
+  const unit = kind === 'lavande' || kind === 'thym' ? 0.085 : kind === 'dahlia' ? 0.14 : 0.11;
+  for (let i = 0; i < nLeaf; i++) {
+    const a = rnd() * Math.PI * 2;
+    const u = Math.sqrt(rnd());
+    const h = Math.pow(rnd(), 0.8);
+    const r = R * u * (1 - 0.55 * h * h);
+    pos.set(cx + Math.cos(a) * r, y0 + 0.03 + H * h * (0.55 + 0.45 * (1 - u)), cz + Math.sin(a) * r);
+    n.set(Math.cos(a) * u, 0.6 + h, Math.sin(a) * u).normalize();
+    col.copy(green).lerp(light, 0.35 * h).offsetHSL(0, 0, (rnd() - 0.5) * 0.06);
+    addQuad(leaves, pos, n, col, unit * (0.7 + rnd() * 0.5), rnd(), rnd() * Math.PI * 2);
+  }
+  // Fleurs.
+  const base = C('#ffffff').setRGB(p.color[0] / 255, p.color[1] / 255, p.color[2] / 255, THREE.SRGBColorSpace);
+  const tint =
+    kind === 'dahlia' ? C('#c8354a').lerp(base, 0.25) : kind === 'lavande' ? C('#8a68c8').lerp(base, 0.3) : kind === 'saponaire' ? C('#f0a6c4').lerp(base, 0.3) : C('#d7b8e6').lerp(base, 0.2);
+  const up = new THREE.Vector3(0, 1, 0);
+  if (kind === 'lavande') {
+    const spikes = Math.round(10 + R * 30);
+    for (let i = 0; i < spikes; i++) {
+      const a = rnd() * Math.PI * 2, r = R * 0.8 * Math.sqrt(rnd());
+      const top = y0 + H * (1.05 + rnd() * 0.45);
+      for (let k = 0; k < 5; k++) {
+        v.set(cx + Math.cos(a) * r, top - k * 0.032, cz + Math.sin(a) * r);
+        col.copy(tint).offsetHSL((rnd() - 0.5) * 0.02, 0, -k * 0.03);
+        addQuad(blooms, v, up, col, 0.034 - k * 0.002, rnd(), rnd() * Math.PI * 2);
+      }
+    }
+  } else {
+    const count = kind === 'dahlia' ? 3 + Math.round(R * 6) : kind === 'saponaire' ? 14 + Math.round(R * 40) : 22 + Math.round(R * 50);
+    const size = kind === 'dahlia' ? 0.13 : kind === 'saponaire' ? 0.06 : 0.034;
+    for (let i = 0; i < count; i++) {
+      const a = rnd() * Math.PI * 2, u = Math.sqrt(rnd());
+      const r = R * u * (kind === 'dahlia' ? 0.7 : 0.9);
+      const h = kind === 'dahlia' ? 1.05 + rnd() * 0.5 : 0.55 + 0.5 * (1 - u * u) + rnd() * 0.08;
+      v.set(cx + Math.cos(a) * r, y0 + H * h, cz + Math.sin(a) * r);
+      n.set(Math.cos(a) * u * 0.5, 1, Math.sin(a) * u * 0.5).normalize();
+      col.copy(tint).offsetHSL((rnd() - 0.5) * 0.03, 0, (rnd() - 0.5) * 0.08);
+      addQuad(blooms, v, n, col, size * (0.8 + rnd() * 0.4), rnd(), rnd() * Math.PI * 2);
+    }
+  }
+  const ico = new THREE.IcosahedronGeometry(1, 1);
+  ico.scale(R * 0.8, H * 0.55, R * 0.8);
+  ico.translate(cx, y0 + H * 0.5, cz);
+  proxies.push(ico);
+  decals.push(new THREE.Matrix4().compose(new THREE.Vector3(cx, y0 + 0.025, cz), new THREE.Quaternion(), new THREE.Vector3(R * 2.4, 1, R * 2.4)));
+}
+
 function quadGeometry(q: Quads): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(q.pos, 3));
@@ -139,6 +203,7 @@ export function buildVegetation(o: VegetationOptions): Vegetation {
   const disposables: { dispose(): void }[] = [];
   const rnd = mulberry32(7);
   const leaves = quads();
+  const blooms = quads(); // fleurs des massifs (texture de fleur, teinte par sommet)
   const trunks: THREE.BufferGeometry[] = [];
   const proxies: THREE.BufferGeometry[] = [];
   const decalM: THREE.Matrix4[] = [];
@@ -150,6 +215,10 @@ export function buildVegetation(o: VegetationOptions): Vegetation {
     const [rx, ry, rz] = p.r;
     const base = leafBase(p);
     const bloom = p.bloom ? bloomColor(p) : null;
+    if (p.kind === 'fleurs') {
+      addFlowerClump(p, leaves, blooms, rnd, proxies, decalM);
+      continue;
+    }
     if (p.kind === 'houppier') {
       const area = rx * rz + ry * (rx + rz);
       const count = Math.round(Math.min(360, Math.max(30, area * 24)));
@@ -259,6 +328,19 @@ export function buildVegetation(o: VegetationOptions): Vegetation {
   canopy.name = 'charte-feuillage';
   group.add(canopy);
   disposables.push(leafGeo, leafMat);
+
+  if (blooms.idx.length) {
+    // Fleurs des massifs : même panneau tourné vers la caméra que les feuilles, texture de fleur à cinq pétales.
+    const flowerTex = flowerTexture();
+    const bg = quadGeometry(blooms);
+    const bm = toonMat({ vertexColors: true, map: flowerTex, alphaTest: 0.45, side: THREE.DoubleSide }, { rim: 0.4, wind: 0.05, billboard: true });
+    const bmesh = new THREE.Mesh(bg, bm);
+    bmesh.receiveShadow = true;
+    bmesh.userData.noShadow = true;
+    bmesh.name = 'charte-massifs';
+    group.add(bmesh);
+    disposables.push(flowerTex, bg, bm);
+  }
 
   if (trunks.length) {
     const tg = mergeAll(trunks);

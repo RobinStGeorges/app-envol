@@ -41,6 +41,13 @@ export interface FlightState {
   airTime?: number;
   /** Animal terrestre : appui sur « sauter » mémorisé un court instant (s restantes). */
   jumpBuffer?: number;
+  /** Marcheur : sauts faits depuis le dernier contact avec le sol (2 = le double saut est utilisé). */
+  jumps?: number;
+  /** Marcheur : durée d'appui sur « sauter » (s), pour le saut chargé ; -1 = saut chargé parti, relâcher d'abord. */
+  charge?: number;
+  /** Marcheur : dernier saut (animation, traînée) et temps écoulé depuis (s) ; effacé à l'atterrissage. */
+  jumpKind?: 'simple' | 'double' | 'super';
+  jumpT?: number;
   /** Araignée : normale de la surface (son « haut »), avant tangent, vitesse en l'air, fil (point d'accroche, longueur). */
   sn?: [number, number, number];
   sf?: [number, number, number];
@@ -86,8 +93,22 @@ export interface FlightParams {
   wet?: (x: number, z: number) => boolean;
 }
 
-/** Chat : vitesse de course (× la marche), hauteur de saut (m), hauteur de marche franchie sans sauter (m). */
-export const WALK = { run: 4.2, back: 0.45, jump: 1.0, runJump: 1.2, stepUp: 0.22, strideWalk: 0.34, strideRun: 0.8 };
+/**
+ * Chat : vitesse de course (× la marche), hauteur de saut (m), hauteur de marche franchie sans sauter (m).
+ * Humains (walkTune) : `doubleJump` = hauteur du second saut en l'air (m), `superJump` = hauteur du saut chargé (m),
+ * `charge` = durée d'appui pour le charger (s). 0 = pas de double saut ni de saut chargé (le chat).
+ */
+export const WALK = { run: 4.2, back: 0.45, jump: 1.0, runJump: 1.2, stepUp: 0.22, strideWalk: 0.34, strideRun: 0.8, doubleJump: 0, superJump: 0, charge: 3 };
+
+/** Saut chargé : au-delà de cette durée d'appui, le personnage s'accroupit et ne marche plus (il vise). */
+export const CHARGE_PLANT = 0.4;
+
+/** Progression du saut chargé (0..1) pour la jauge et l'animation ; 0 si l'animal n'en a pas. */
+export function chargeLevel(s: Pick<FlightState, 'charge'>, p: Pick<FlightParams, 'walkTune'>): number {
+  const W = p.walkTune ? { ...WALK, ...p.walkTune } : WALK;
+  if (!W.superJump || !s.charge || s.charge <= 0) return 0;
+  return Math.min(1, s.charge / W.charge);
+}
 
 export const MAX_PITCH = 0.9; // ~50°
 const PITCH_RATE = 1.6;
@@ -199,7 +220,16 @@ export function step(
     if (s.mode === 'swim') return stepSwim(s, c, dt, p, w, 'plongeur');
     if (shouldDive(s, w, R)) return stepSwim({ ...s, mode: 'swim', y: w.level - R, vy: 0 }, c, dt, p, w, 'plongeur');
   }
-  if (p.walker) return stepWalk(s, c, dt, p, groundAt);
+  if (p.walker) {
+    // Chute ou saut très rapides (saut chargé : ~24 m/s) : pas plus de la moitié du rayon par pas de calcul,
+    // sinon on traverserait un toit ou une table.
+    const R = p.radius ?? 0.6;
+    const n = Math.min(8, Math.ceil((Math.abs(s.vy ?? 0) * dt) / (R * 0.5)));
+    if (n <= 1) return stepWalk(s, c, dt, p, groundAt);
+    let st = s;
+    for (let i = 0; i < n; i++) st = stepWalk(st, c, dt / n, p, groundAt);
+    return st;
+  }
   const { mode, takeoff } = nextMode(s, c, p);
   let st: FlightState = { ...s, mode, landHeld: !!c.land };
   // Sortie de vol en plein looping (se poser, sur place) : assiette ramenée entre -π et π.
@@ -351,9 +381,16 @@ function stepWalk(s: FlightState, c: Controls, dt: number, p: FlightParams, grou
   const runSpeed = p.cruise * W.run * ((p.maxFactor ?? 2.2) / 2.2);
   const fwd = clamp1(c.climb);
   const running = !!c.hover && fwd > 0.1;
-  const target = fwd > 0 ? fwd * (running ? runSpeed : p.cruise) : fwd * p.cruise * W.back;
-  // Au sol l'allure change vite ; en l'air on garde l'élan du saut.
-  let speed = lerp(s.speed, target, dt * (s.grounded ? 5 : 0.4));
+  // Saut chargé : la durée d'appui compte depuis l'appui ; une fois le saut parti (-1), il faut relâcher.
+  const held = !!c.flap;
+  const prevCharge = s.charge ?? 0;
+  let charge = !held || !W.superJump ? 0 : prevCharge < 0 ? prevCharge : prevCharge + dt;
+  // En chargeant au sol, on s'accroupit sur place (on peut encore tourner pour viser).
+  const planted = charge > CHARGE_PLANT && s.grounded;
+  const target = planted ? 0 : fwd > 0 ? fwd * (running ? runSpeed : p.cruise) : fwd * p.cruise * W.back;
+  let jumpKind = s.jumpKind;
+  // Au sol l'allure change vite ; en l'air on garde l'élan du saut (on dirige mieux pendant le grand saut chargé).
+  let speed = lerp(s.speed, target, dt * (s.grounded ? (planted ? 8 : 5) : jumpKind === 'super' ? 1.2 : 0.4));
   // Virage : serré au pas, plus large au galop ; retour doux vers le centre du monde.
   const pull = boundaryTurn(s, p.worldRadius, p.centerX, p.centerZ);
   const turn = clamp1(-pull + clamp1(c.turn) * (1 - Math.abs(pull)));
@@ -363,14 +400,36 @@ function stepWalk(s: FlightState, c: Controls, dt: number, p: FlightParams, grou
   // Tolérances : on peut encore sauter un court instant après avoir quitté le sol (au galop, sur une bosse ou
   // en descente, les pattes décollent sans cesse), et un appui juste avant l'atterrissage est gardé en mémoire.
   let vy = s.vy;
-  const jumpPressed = c.flap && !s.jumpHeld;
+  const jumpPressed = held && !s.jumpHeld;
   let buffer = jumpPressed ? 0.15 : Math.max(0, (s.jumpBuffer ?? 0) - dt);
   const canJump = (s.grounded || (s.airTime ?? 0) < 0.15) && vy <= 0.5;
   let jumped = false;
-  if (buffer > 0 && canJump) {
+  let jumps = s.jumps ?? 0;
+  let jumpT = (s.jumpT ?? 0) + dt;
+  if (W.superJump && charge >= W.charge && s.grounded && vy <= 0.5) {
+    // Saut chargé (3 s d'appui) : on part très haut ; il faudra relâcher la touche avant d'en recharger un.
+    vy = Math.sqrt(2 * G * W.superJump);
+    charge = -1;
+    buffer = 0;
+    jumped = true;
+    jumps = 2;
+    jumpKind = 'super';
+    jumpT = 0;
+  } else if (buffer > 0 && canJump) {
     vy = Math.sqrt(2 * G * (running ? W.runJump : W.jump));
     buffer = 0;
     jumped = true;
+    jumps = 1;
+    jumpKind = 'simple';
+    jumpT = 0;
+  } else if (jumpPressed && W.doubleJump && !s.grounded && jumps < 2 && jumpKind !== 'super') {
+    // Double saut : un second appui en l'air relance vers le haut (aussi après être tombé d'un rebord).
+    vy = Math.max(vy, Math.sqrt(2 * G * W.doubleJump));
+    buffer = 0;
+    jumped = true;
+    jumps = 2;
+    jumpKind = 'double';
+    jumpT = 0;
   }
   vy -= G * dt;
   const dx = -Math.sin(yaw) * speed * dt;
@@ -394,7 +453,13 @@ function stepWalk(s: FlightState, c: Controls, dt: number, p: FlightParams, grou
       if (snap.grounded) r = snap;
     }
   }
-  if (r.grounded && vy <= 0) vy = 0;
+  // Tête contre un plafond, une branche, un toit : on ne monte plus.
+  if (vy > 0 && !jumped && r.y < s.y + vy * dt - 0.002) vy = 0;
+  if (r.grounded && vy <= 0) {
+    vy = 0;
+    jumps = 0;
+    jumpKind = undefined;
+  }
   if (r.y >= p.ceiling - 1e-6 && vy > 0) vy = 0;
   const airTime = r.grounded ? 0 : (s.airTime ?? 0) + dt;
   // Allure : la phase des pattes avance avec la distance parcourue (foulée plus longue au galop).
@@ -403,7 +468,9 @@ function stepWalk(s: FlightState, c: Controls, dt: number, p: FlightParams, grou
     ? lerp(W.strideWalk, W.strideRun, Math.min(1, Math.max(0, (Math.abs(speed) - p.cruise) / Math.max(0.01, runSpeed - p.cruise))))
     : Math.abs(speed) > p.cruise * 1.5 ? W.strideRun : W.strideWalk;
   const flapPhase = (((s.flapPhase + (speed / stride) * TAU * dt) % TAU) + TAU) % TAU;
-  const pitch = r.grounded ? lerp(s.pitch, 0, dt * 10) : Math.max(-0.35, Math.min(0.35, vy * 0.07));
+  // Le chat bascule avec le saut ; les humains restent droits (leur animation fait les poses).
+  const pitch = r.grounded || p.walkTune ? lerp(s.pitch, 0, dt * 10) : Math.max(-0.35, Math.min(0.35, vy * 0.07));
   const roll = lerp(s.roll, -turn * 0.12 * fast, dt * 6);
-  return { ...s, ...r, yaw, pitch, roll, speed, vy, flapPhase, mode: 'walk', jumpHeld: !!c.flap, landHeld: !!c.land, airTime: jumped ? 1 : airTime, jumpBuffer: buffer };
+  const extra = W.doubleJump || W.superJump ? { jumps, charge, jumpKind, jumpT } : {};
+  return { ...s, ...r, yaw, pitch, roll, speed, vy, flapPhase, mode: 'walk', jumpHeld: held, landHeld: !!c.land, airTime: jumped ? 1 : airTime, jumpBuffer: buffer, ...extra };
 }

@@ -61,7 +61,13 @@ export function adoptToon(root: THREE.Object3D, o: AdoptOptions = {}): number {
       const known = done.get(m);
       if (known) return known;
       let out: THREE.MeshLambertMaterial;
-      if ((m as THREE.MeshLambertMaterial).isMeshLambertMaterial) out = m as THREE.MeshLambertMaterial;
+      // Matériau partagé entre parties (fusion.ts) : on travaille sur une copie, sinon les cartes jouées ensuite
+      // (sans la charte) hériteraient de l'ombrage de la charte.
+      if ((m as THREE.MeshLambertMaterial).isMeshLambertMaterial && m.userData.shared) {
+        out = (m as THREE.MeshLambertMaterial).clone();
+        out.userData = { ...m.userData, shared: false };
+        o.track?.(out);
+      } else if ((m as THREE.MeshLambertMaterial).isMeshLambertMaterial) out = m as THREE.MeshLambertMaterial;
       // Un matériau PBR à shader maison (fourrure en coques du chat…) garderait mal son effet : on le laisse.
       else if (m.onBeforeCompile !== THREE.Material.prototype.onBeforeCompile) return m;
       else if ((m as THREE.MeshStandardMaterial).isMeshStandardMaterial || (m as THREE.MeshPhongMaterial).isMeshPhongMaterial) {

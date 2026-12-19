@@ -9,8 +9,10 @@
 import * as THREE from 'three';
 import type { BirdSpec } from '../lib/catalog';
 import type { BirdModel } from './bird';
+import type { FlightState } from './flight';
 import { mergeStatic, rigRefs } from './fusion';
 import { blob, limb, loft, solid, type Painter, type Section } from './formes';
+import { HumanAnimator, type Pose } from './poseHumaine';
 
 export type Look = 'robin' | 'justine';
 
@@ -61,7 +63,6 @@ const LOOKS = {
   },
 };
 
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const sm = (a: number, b: number, x: number) => {
   const t = clamp01((x - a) / (b - a));
@@ -71,7 +72,12 @@ const sm = (a: number, b: number, x: number) => {
 export interface HumanModel extends BirdModel {
   /** Hauteur des yeux au-dessus des pieds (m), pour cadrer la caméra. */
   eyes: number;
+  /** Anime avec un pas de temps donné (aperçus, tests) au lieu de l'horloge. */
+  step?(s: Parameters<BirdModel['animate']>[0] & PoseExtra, dt: number): void;
 }
+
+/** Champs de l'état utiles aux sauts (double saut, saut chargé). */
+export type PoseExtra = Partial<Pick<FlightState, 'charge' | 'jumpKind' | 'jumpT'>>;
 
 export function buildHuman(spec: Pick<BirdSpec, 'speed'> & { height?: number; human?: Look }, radius: number): HumanModel {
   const H = spec.height ?? 1.8;
@@ -390,68 +396,43 @@ export function buildHuman(spec: Pick<BirdSpec, 'speed'> & { height?: number; hu
     if ((o as THREE.Mesh).isMesh) o.castShadow = true;
   });
 
-  const walkSpeed = spec.speed;
+  // Animation commune avec le modèle Blender (poseHumaine.ts) : marche, course, attente, sauts.
+  const anim = new HumanAnimator(H, spec.speed);
   const bodyY = body.position.y;
-  let air = 0;
+  const apply = (p: Pose) => {
+    body.position.set(0, bodyY + p.bodyY, -p.bodyF);
+    body.rotation.set(p.flip, 0, 0);
+    pelvis.rotation.set(p.pelvis[0], p.pelvis[1], p.pelvis[2]);
+    spine.rotation.set(p.spine[0] + p.chest[0], p.spine[1] + p.chest[1], p.spine[2] + p.chest[2]);
+    neck.rotation.set(p.neck[0], p.neck[1], p.neck[2]);
+    head.rotation.set(p.head[0], p.head[1], p.head[2]);
+    legs.forEach((leg, i) => {
+      const l = p.legs[i === 0 ? 1 : 0]; // jambes construites gauche (-1) puis droite (+1)
+      const side = i === 0 ? -1 : 1;
+      leg.hip.rotation.set(l.hip[0], side * l.hip[1], side * l.hip[2]);
+      leg.knee.rotation.set(-l.knee, 0, 0);
+      leg.ankle.rotation.set(l.ankle, 0, 0);
+    });
+    arms.forEach((arm) => {
+      const a = p.arms[arm.side > 0 ? 0 : 1];
+      arm.shoulder.rotation.set(a.upper[0], arm.side * a.upper[1], arm.side * a.upper[2]);
+      arm.elbow.rotation.set(a.elbow, 0, 0);
+      arm.wrist.rotation.set(a.hand[0], 0, arm.side * a.hand[2]);
+    });
+    if (skirt) skirt.rotation.set((p.legs[0].hip[0] + p.legs[1].hip[0]) * 0.18, -p.pelvis[1] * 0.5, 0);
+  };
   let last = performance.now();
-  let t = 0;
-  let gaze = 0;
   return {
     root,
     eyes: H * 0.93,
     animate(s) {
       const now = performance.now();
-      const dt = Math.min(0.1, (now - last) / 1000);
+      const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
       last = now;
-      t += dt;
-      const sp = s.speed ?? 0;
-      const asp = Math.abs(sp);
-      const walkK = clamp01(asp / (walkSpeed * 0.5));
-      const runK = clamp01((asp - walkSpeed * 1.4) / (walkSpeed * 1.4));
-      air = lerp(air, s.grounded ? 0 : 1, 1 - Math.exp(-dt * (s.grounded ? 14 : 7)));
-      const back = sp < -0.05 ? -1 : 1;
-      const ph = s.flapPhase;
-      const sn = Math.sin(ph);
-      const cs = Math.cos(ph);
-      const vy = s.vy ?? 0;
-      const idle = 1 - walkK;
-
-      // Jambes : balancier de la cuisse, genou plié pendant que la jambe revient vers l'avant.
-      const thighA = lerp(0.42, 0.85, runK) * walkK;
-      const kneeA = lerp(0.75, 1.65, runK) * walkK;
-      legs.forEach((leg, i) => {
-        const p = i === 0 ? 0 : Math.PI;
-        const sw = Math.sin(ph + p);
-        const fwd = Math.cos(ph + p) * back; // > 0 : la jambe avance
-        let th = sw * thighA * back + runK * 0.15;
-        let kn = -(0.06 + Math.max(0, fwd) * kneeA + Math.max(0, -sw) * 0.15 * walkK);
-        // Saut : jambes repliées à la montée, tendues vers le sol à la descente.
-        const rising = vy > 0 ? 1 : 0;
-        th = lerp(th, i === 0 ? lerp(0.25, 0.7, rising) : lerp(0.05, 0.15, rising), air);
-        kn = lerp(kn, lerp(-0.35, -1.1, rising), air);
-        leg.hip.rotation.set(th, 0, 0);
-        leg.knee.rotation.set(kn, 0, 0);
-        leg.ankle.rotation.set(-(th + kn) * 0.55 * (1 - air) + air * 0.3, 0, 0);
-      });
-      // Bras : opposés aux jambes, coude plié en courant.
-      const armA = lerp(0.35, 0.9, runK) * walkK;
-      arms.forEach((arm, i) => {
-        const p = i === 0 ? Math.PI : 0;
-        const a = Math.sin(ph + p) * armA * back + Math.sin(t * 1.6) * 0.02 * idle;
-        const up = air * (vy > 0 ? 0.9 : 0.5);
-        arm.shoulder.rotation.set(a + up, 0, arm.side * (0.08 + air * 0.35 + runK * 0.05));
-        arm.elbow.rotation.set(lerp(0.15, 1.5, runK) * Math.max(walkK, 0.6) + Math.max(0, a) * 0.3 + air * 0.4, 0, 0);
-      });
-      // Corps : rebond à chaque pas, bassin qui pivote, buste penché en avant en courant, respiration à l'arrêt.
-      const bob = (0.012 * cs * cs - 0.006) * H * walkK * (1 - runK) + (Math.abs(sn) * 0.03 - 0.015) * H * runK;
-      body.position.y = bodyY + bob * (1 - air) - 0.01 * H * runK;
-      pelvis.rotation.set(0, sn * 0.12 * walkK * back, 0);
-      spine.rotation.set(-0.2 * runK - air * 0.08 + Math.sin(t * 1.7) * 0.012 * idle, -sn * 0.16 * walkK * back, 0);
-      // Tête : stable pendant la marche, regarde autour de temps en temps à l'arrêt.
-      gaze = lerp(gaze, idle * (Math.sin(t * 0.37) * 0.5 + Math.sin(t * 1.1) * 0.1), 1 - Math.exp(-dt * 2));
-      neck.rotation.set(0.15 * runK + air * 0.05, sn * 0.12 * walkK * back, 0);
-      head.rotation.set(Math.sin(t * 0.6) * 0.05 * idle, gaze, Math.sin(t * 0.29) * 0.04 * idle);
-      if (skirt) skirt.rotation.set(air * 0.1, -sn * 0.12 * walkK, 0);
+      apply(anim.update(s, dt));
+    },
+    step(s, dt) {
+      apply(anim.update(s, dt));
     },
     dispose() {
       for (const d of disposables) d.dispose();

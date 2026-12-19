@@ -52,12 +52,28 @@ async function main() {
     f.animate({ mode: 'swim', flapPhase: parseFloat(params.get('phase') ?? '0.8'), speed: 0.3 } as never, false);
     bird = f;
   } else if (spec.human) {
-    const { buildHuman } = await import('./game/humain');
     bird.dispose();
-    bird = buildHuman(spec, 0.25);
+    // ?code : la version construite en code (secours hors ligne) au lieu du modèle Blender.
+    const human =
+      spec.model && params.get('code') === null
+        ? await (await import('./game/gltfHumain')).loadGltfHuman(spec, `${import.meta.env.BASE_URL}oiseaux/${spec.model}-${params.get('lod') ?? 'pc'}.glb`, { radius: 0.25 })
+        : (await import('./game/humain')).buildHuman(spec, 0.25);
+    bird = human;
+    // Pose : marche (phase, vitesse), saut (?saut=vy, ?sorte=simple|double|super, ?t=temps du saut), charge (?charge=s).
     const phase = parseFloat(params.get('phase') ?? '0.9');
     const speed = parseFloat(params.get('vitesse') ?? '0');
-    for (let i = 0; i < 40; i++) bird.animate({ mode: 'walk', flapPhase: phase, grounded: true, speed, vy: 0 }, false);
+    const vyS = params.get('saut');
+    const st = {
+      mode: 'walk' as const,
+      flapPhase: phase,
+      grounded: vyS === null,
+      speed,
+      vy: parseFloat(vyS ?? '0'),
+      charge: parseFloat(params.get('charge') ?? '0'),
+      jumpKind: (params.get('sorte') ?? undefined) as 'simple' | 'double' | 'super' | undefined,
+      jumpT: parseFloat(params.get('t') ?? '0'),
+    };
+    for (let i = 0; i < 60; i++) human.step?.(st, 1 / 60);
   } else if (spec.climber) {
     const { buildSpider } = await import('./game/araignee');
     bird.dispose();

@@ -131,8 +131,12 @@
     if (bird.walker)
       return walkHint
         ? coarse && !padConnected
-          ? `Glisse à gauche pour marcher · à droite pour regarder · 🏃 marche/course · ${bird.human ? '⤴️' : '🐾'} sauter`
-          : `${keyFor('up')} marcher · ${keyFor('hover')} courir · ${keyFor('flap')} sauter · souris : regarder (clic pour la capturer)`
+          ? bird.human
+            ? 'Glisse à gauche pour marcher · à droite pour regarder · 🏃 course · saut : 2 appuis = double saut, maintenu 3 s = saut chargé'
+            : 'Glisse à gauche pour marcher · à droite pour regarder · 🏃 marche/course · 🐾 sauter'
+          : bird.human
+            ? `${keyFor('up')} marcher · ${keyFor('hover')} courir · ${keyFor('flap')} sauter (2 fois : double saut, maintenu 3 s : saut chargé) · souris : regarder`
+            : `${keyFor('up')} marcher · ${keyFor('hover')} courir · ${keyFor('flap')} sauter · souris : regarder (clic pour la capturer)`
         : '';
     if (coarse && !padConnected) {
       if (mode === 'perched') return 'Posé · glisse vers le haut pour sautiller · bouton aile ou flèche pour repartir';
@@ -155,6 +159,8 @@
   let error = $state('');
   let paused = $state(false);
   let altitude = $state(0);
+  /** Humains : saut chargé en cours (0..1). */
+  let charge = $state(0);
   let loading = $state(true);
   const altText = $derived(
     altitude < 0
@@ -306,6 +312,10 @@
       onSfx: (e) => ambiance?.sfx(e),
       onAim: (p) => (aim = p),
       onHum: (l) => ambiance?.setHum(l),
+      onCharge: (l) => {
+        charge = l;
+        ambiance?.setCharge?.(l);
+      },
       onNotice: (t) => {
         showToast(t);
         if (settings.vibrate && coarse) navigator.vibrate?.([40, 40, 40]);
@@ -428,6 +438,17 @@
       <span class="pill">{bird.name} · {altText} m</span>
     </div>
 
+    {#if charge > 0 && !paused && !(coarse && !padConnected)}
+      <div class="jauge" class:pret={charge > 0.97} role="status" aria-label="Saut chargé : {Math.round(charge * 100)} %">
+        <svg viewBox="0 0 100 100" width="64" height="64" aria-hidden="true">
+          <circle class="fond" cx="50" cy="50" r="42" />
+          <circle class="plein" cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="{charge * 100} 100" />
+        </svg>
+        <span><Icon nom="saut" taille="26px" /></span>
+        <em>Saut chargé</em>
+      </div>
+    {/if}
+
     {#if missionStatus && !success && !paused}
       <div class="mission" role="status">
         <div class="mission-row">
@@ -496,6 +517,7 @@
         climber={!!bird.climber}
         onlook={(v) => hub.setTouchLook(v)}
         perched={mode === 'perched'}
+        {charge}
         onstick={(c) => hub.setTouch(c)}
         onflap={(on) => hub.setTouchFlap(on)}
         onhover={(on) => hub.setTouchHover(on)}
@@ -705,6 +727,57 @@
     }
     100% {
       transform: scale(1) rotate(0);
+    }
+  }
+  .jauge {
+    position: absolute;
+    left: 50%;
+    bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4.5rem);
+    transform: translateX(-50%);
+    display: grid;
+    justify-items: center;
+    gap: 0.2rem;
+    pointer-events: none;
+    color: var(--ev-encre);
+  }
+  .jauge svg {
+    transform: rotate(-90deg);
+    filter: drop-shadow(0 3px 8px rgba(44, 49, 80, 0.25));
+  }
+  .jauge .fond {
+    fill: rgba(255, 247, 234, 0.85);
+    stroke: rgba(44, 49, 80, 0.12);
+    stroke-width: 8;
+  }
+  .jauge .plein {
+    fill: none;
+    stroke: #ffb648;
+    stroke-width: 8;
+    stroke-linecap: round;
+  }
+  .jauge.pret .plein {
+    stroke: #ff9a3c;
+    animation: ev-pulse 0.35s ease-in-out infinite alternate;
+  }
+  .jauge span {
+    position: absolute;
+    top: 19px;
+    display: grid;
+    place-items: center;
+  }
+  .jauge em {
+    font-style: normal;
+    font: 700 0.8rem/1 var(--ev-titre, inherit);
+    padding: 0.25rem 0.6rem;
+    border-radius: 999px;
+    background: rgba(255, 247, 234, 0.85);
+  }
+  @keyframes ev-pulse {
+    from {
+      opacity: 0.7;
+    }
+    to {
+      opacity: 1;
     }
   }
   .hud {

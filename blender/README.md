@@ -97,3 +97,31 @@ Ou ouvrir `sortie/mesange.blend` directement dans Blender 5.x.
 - Pattes : tarse écailleux, 4 doigts articulés, griffes
 - Squelette : 18 os (corps, tête, queue ; humérus, avant-bras, main, doigt ; cuisse, tarse, pied)
 - Clé de forme « aile_repliee » : position aile pliée (les plumes pivotent à leur base comme chez l'oiseau)
+
+## Robin et Justine (personnages jouables)
+
+- `humain_formes.py` : repères anatomiques (`Perso` : épaules, coudes, poignets, hanches, genoux, chevilles, tête),
+  formes du corps habillé, de la tête, des mains, des chaussures, des cheveux longs, profil de la jupe
+- `sdf.py` : sculpture par champs de distance (ellipsoïdes, cônes arrondis, boîtes, tores, reliefs `patch`, creux
+  `recess`, groupes) et maillage (marching cubes, scikit-image) ; chaque forme porte une matière (étiquette)
+- `humain_peinture.py` : mains posées au poignet, pièces gauches en miroir, jupe (surface à plis), globes oculaires
+- `humain_couleurs.py` : couleurs et motifs de chaque matière (tissu, coutures, dentelle, matelassé, mèches, barbe,
+  iris, cils, joues), évalués au point 3D de chaque texel
+- `humain_texture.py` : rasterisation des triangles dans l'atlas UV, flou léger et débord des îlots
+- `build_humain.py` : maillage, allègement, squelette (22 os, 23 pour Justine : `cheveux`), poids automatiques pour le
+  corps et poids calculés pour la tête, les mains, les chaussures, la jupe et les cheveux ; atlas UV (densité plus forte
+  pour le visage et les yeux), texture cuite, un seul objet, export .glb
+
+    pip install bpy==5.3.1 numpy pillow scipy scikit-image
+    PERSO=robin LOD=pc python build_humain.py        # ~90 s → out/robin_pc.glb (~22 000 triangles, texture 1024)
+    PERSO=robin LOD=mobile python build_humain.py    # → out/robin_mobile.glb (~8 000 triangles, texture 512)
+    PERSO=justine LOD=pc python build_humain.py      # ~45 s
+    PERSO=justine LOD=mobile python build_humain.py
+    APERCU=1 PERSO=robin python build_humain.py      # maillage grossier sans squelette ni texture (réglage des formes)
+    npx @gltf-transform/cli optimize out/robin_pc.glb ../public/oiseaux/robin-pc.glb --compress meshopt \
+        --texture-compress false --simplify false --join false --instance false --palette false
+
+Pose de repos : bras en « A » à 28° du corps, avant-bras un peu fléchis (`REST_POSE` dans `gltfHumain.ts`, à garder
+en accord si on change `alpha` ou `dir_avbras`). Noms des os lus par le jeu : racine, bassin, colonne, poitrine, cou,
+tete, epaule/bras/avantbras/main.R|L, cuisse/jambe/pied/orteils.R|L, cheveux.
+

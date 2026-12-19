@@ -151,6 +151,7 @@ export const BIRDS: readonly BirdSpec[] = [
     id: 'robin',
     name: 'Robin',
     human: 'robin',
+    model: 'robin',
     colors: { back: '#22407e', belly: '#a9c8ee', wings: '#22407e', beak: '#8a5634', legs: '#a06a42' },
     height: 1.85,
     wingspan: 0.5, // largeur d'épaules
@@ -162,6 +163,7 @@ export const BIRDS: readonly BirdSpec[] = [
     id: 'justine',
     name: 'Justine',
     human: 'justine',
+    model: 'justine',
     colors: { back: '#e79aa9', belly: '#f4f2ee', wings: '#f4f2ee', beak: '#4a2f22', legs: '#16161a' },
     height: 1.65,
     wingspan: 0.42,

@@ -26,6 +26,7 @@
     image: '<rect x="3.5" y="5" width="17" height="14" rx="2.6"/><path d="M3.5 16l5-5 4 4 2.5-2.5 5.5 5.5"/><circle cx="15.5" cy="9.5" r="1.4"/>',
     monde: '<circle cx="9" cy="9" r="3.4"/><path d="M9 2.8v1.2M3.4 9H2.2M4.9 4.9l.8.8"/><path d="M8.5 19.5h8.5a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.3 1.3 2.9 2.9 0 0 0 .5 5.7z"/>',
     rejouer: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/>',
+    saut: '<path d="M4 20c1.6-6.2 4.8-9.6 8-9.6s6.4 3.4 8 9.6"/><path d="M12 10.4V3.6M9 6.4 12 3.6l3 2.8"/>',
   } as const;
   export type NomIcone = keyof typeof ICONES;
 </script>

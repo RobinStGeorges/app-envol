@@ -97,6 +97,7 @@ export function mergeStatic(root: THREE.Object3D, track: Track, keep: Set<THREE.
       if (!mat) {
         mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: proto.flatShading, side: proto.side });
         if (proto.userData.detail) addDetail(mat, proto.userData.detail);
+        mat.userData.shared = true; // la charte en fait une copie au lieu de le modifier (adopte.ts)
         cache.set(kind, mat); // partagé par tous les animaux (jamais libéré : quelques octets)
       }
       const mesh = new THREE.Mesh(merged, mat);

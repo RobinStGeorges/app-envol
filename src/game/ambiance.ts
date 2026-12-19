@@ -76,6 +76,8 @@ export interface Ambiance {
   sfx(e: Sfx): void;
   /** Bourdonnement continu des ailes du colibri (0 = silence, 1 = plein). */
   setHum(level: number): void;
+  /** Saut chargé en cours (0 = rien, 1 = prêt) : grondement qui monte. */
+  setCharge?(level: number): void;
   /** Sous l'eau : tous les sons sont étouffés (filtre passe-bas). */
   setUnderwater(on: boolean): void;
   dispose(): void;
@@ -90,7 +92,11 @@ export type Sfx =
   /** Pic qui tambourine (mission) : `pan` −1 (gauche) … 1 (droite), `strength` selon la distance. */
   | { kind: 'tambour'; size: number; strength: number; pan: number }
   /** Plongeon ou sortie de l'eau. */
-  | { kind: 'plouf'; size: number; strength: number };
+  | { kind: 'plouf'; size: number; strength: number }
+  /** Humains : double saut (souffle) ou départ du saut chargé (`super` : coup sourd et grand souffle). */
+  | { kind: 'saut'; size: number; strength: number; super?: boolean }
+  /** Réception du saut chargé : choc grave et gravillons. */
+  | { kind: 'impact'; size: number; strength: number };
 
 type Ctx = AudioContext;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -729,6 +735,38 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
   humOsc.start();
   humOsc2.start();
 
+  // --- Saut chargé : grondement qui monte (créé au premier usage).
+  let charge: { g: GainNode; o1: OscillatorNode; o2: OscillatorNode; bp: BiquadFilterNode } | null = null;
+  const chargeNodes = () => {
+    if (charge) return charge;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    const o1 = ctx.createOscillator();
+    o1.type = 'sawtooth';
+    o1.frequency.value = 55;
+    const o2 = ctx.createOscillator();
+    o2.type = 'sawtooth';
+    o2.frequency.value = 82.6;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 520;
+    const air = noiseSource();
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 300;
+    bp.Q.value = 1.4;
+    const ag = ctx.createGain();
+    ag.gain.value = 0.9;
+    o1.connect(lp);
+    o2.connect(lp);
+    air.connect(bp).connect(ag).connect(lp);
+    lp.connect(g).connect(sfxBus);
+    o1.start();
+    o2.start();
+    charge = { g, o1, o2, bp };
+    return charge;
+  };
+
   let paused = false;
   let hidden = false;
   const refresh = () => {
@@ -737,6 +775,7 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
       void ctx.resume();
       master.gain.setTargetAtTime(paused ? 0.35 : 1, ctx.currentTime, 0.4);
       if (paused) humGain.gain.setTargetAtTime(0, ctx.currentTime, 0.05); // pas de bourdonnement figé en pause
+      if (paused && charge) charge.g.gain.setTargetAtTime(0, ctx.currentTime, 0.05);
     }
   };
   // Certains navigateurs démarrent l'audio suspendu tant qu'on n'a pas touché l'écran.
@@ -783,6 +822,55 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
           o.connect(og).connect(sfxBus);
           o.start(t0);
           o.stop(t0 + 0.1);
+        }
+        return;
+      }
+      if (e.kind === 'saut' || e.kind === 'impact') {
+        // Saut chargé : coup sourd (sinus qui plonge) ; double saut et départ : souffle qui monte ;
+        // réception du saut chargé : choc grave et gravillons.
+        const big = e.kind === 'impact' || !!(e.kind === 'saut' && e.super);
+        if (big) {
+          const o = ctx.createOscillator();
+          o.type = 'sine';
+          o.frequency.setValueAtTime(e.kind === 'impact' ? 75 : 95, t);
+          o.frequency.exponentialRampToValueAtTime(32, t + 0.5);
+          const og = ctx.createGain();
+          og.gain.setValueAtTime(0.0001, t);
+          og.gain.exponentialRampToValueAtTime(0.5 * e.strength, t + 0.012);
+          og.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+          o.connect(og).connect(sfxBus);
+          o.start(t);
+          o.stop(t + 0.7);
+        }
+        const bp = ctx.createBiquadFilter();
+        bp.type = e.kind === 'impact' ? 'lowpass' : 'bandpass';
+        bp.Q.value = 0.9;
+        const dur = e.kind === 'impact' ? 0.55 : big ? 0.75 : 0.28;
+        if (e.kind === 'impact') {
+          bp.frequency.setValueAtTime(1600, t);
+          bp.frequency.exponentialRampToValueAtTime(250, t + dur);
+        } else {
+          bp.frequency.setValueAtTime(big ? 380 : 900, t);
+          bp.frequency.exponentialRampToValueAtTime(big ? 3200 : 2600, t + dur);
+        }
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime((big ? 0.42 : 0.2) * e.strength, t + (e.kind === 'impact' ? 0.01 : dur * 0.35));
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        src.connect(bp).connect(g).connect(p).connect(sfxBus);
+        src.start(t, Math.random() * 3, dur + 0.05);
+        if (e.kind === 'saut') {
+          // Petite étincelle aiguë (le « ting » du départ).
+          const o = ctx.createOscillator();
+          o.type = 'triangle';
+          o.frequency.setValueAtTime(big ? 880 : 1320, t);
+          o.frequency.exponentialRampToValueAtTime(big ? 1760 : 2200, t + 0.12);
+          const og = ctx.createGain();
+          og.gain.setValueAtTime(0.0001, t);
+          og.gain.exponentialRampToValueAtTime(0.07 * e.strength, t + 0.01);
+          og.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+          o.connect(og).connect(sfxBus);
+          o.start(t);
+          o.stop(t + 0.35);
         }
         return;
       }
@@ -893,6 +981,16 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
     },
     setHum(level) {
       humGain.gain.setTargetAtTime(0.05 * Math.max(0, Math.min(1, level)), ctx.currentTime, 0.06);
+    },
+    setCharge(level) {
+      if (level <= 0 && !charge) return;
+      const c = chargeNodes();
+      const k = Math.max(0, Math.min(1, level));
+      const now = ctx.currentTime;
+      c.g.gain.setTargetAtTime(paused || hidden ? 0 : k > 0 ? 0.035 + 0.09 * k * k : 0, now, k > 0 ? 0.08 : 0.04);
+      c.o1.frequency.setTargetAtTime(55 * (1 + 1.6 * k), now, 0.1);
+      c.o2.frequency.setTargetAtTime(82.6 * (1 + 1.6 * k), now, 0.1);
+      c.bp.frequency.setTargetAtTime(300 + 2600 * k * k, now, 0.1);
     },
     setSky(daylight, rain) {
       if (!isNight) {

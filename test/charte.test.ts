@@ -105,3 +105,28 @@ describe('qualités de la carte à la charte', () => {
     for (const d of DECORS) expect(d.desc?.length).toBeGreaterThan(5);
   });
 });
+
+describe('massifs fleuris et matériaux partagés', () => {
+  it('une boule de la maquette posée au jardin devient une touffe fleurie', async () => {
+    const { isFlowerClump, fleurDe } = await import('../src/game/vegetationMaison');
+    expect(isFlowerClump([0.17, 0.45, 0.17], [1, 1, 1], 219)).toBe(true);
+    expect(isFlowerClump([0.23, 0.23, 0.18], [1, 0.09, 0.97], 34)).toBe(false); // pas japonais (disque)
+    expect(isFlowerClump([1.2, 1.4, 1.2], [1, 1, 1], 219)).toBe(false); // houppier d'arbre
+    expect(fleurDe([150, 110, 200])).toBe('lavande');
+    expect(fleurDe([220, 130, 170])).toBe('saponaire');
+    expect(fleurDe([150, 40, 50])).toBe('dahlia');
+    expect(fleurDe([170, 175, 165])).toBe('thym');
+  });
+
+  it('la charte copie un matériau partagé au lieu de le modifier (les autres cartes le gardent tel quel)', async () => {
+    const { adoptToon } = await import('../src/style/adopte');
+    const shared = new THREE.MeshLambertMaterial({ vertexColors: true });
+    shared.userData.shared = true;
+    const a = new THREE.Mesh(new THREE.BoxGeometry(), shared);
+    const root = new THREE.Group().add(a);
+    adoptToon(root);
+    expect(a.material).not.toBe(shared);
+    expect(shared.onBeforeCompile).toBe(THREE.Material.prototype.onBeforeCompile);
+    expect((a.material as THREE.Material).userData.toon).toBeTruthy();
+  });
+});

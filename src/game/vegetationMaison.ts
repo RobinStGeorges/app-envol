@@ -16,7 +16,8 @@ import { mulberry32 } from './terrain';
 export type V3 = [number, number, number];
 
 export interface Plant {
-  kind: 'houppier' | 'haie' | 'grimpante';
+  /** `fleurs` : touffe d'un massif fleuri (dahlia, saponaire, lavande, thym…), boule de la maquette. */
+  kind: 'houppier' | 'haie' | 'grimpante' | 'fleurs';
   /** Centre et demi-dimensions (m) de la forme d'origine. */
   c: V3;
   r: V3;
@@ -62,6 +63,25 @@ const isLeafGreen = (c: V3) => {
   const [h, s, v] = hsv(c);
   return h >= 35 && h <= 150 && s >= 0.12 && v >= 0.2 && v <= 0.97;
 };
+
+/** Espèce d'une touffe de massif d'après sa couleur dans la maquette. Pur. */
+export type Fleur = 'lavande' | 'dahlia' | 'saponaire' | 'thym';
+export function fleurDe(c: V3): Fleur {
+  const [h, s, v] = hsv(c);
+  if (s < 0.2) return 'thym';
+  if (h >= 215 && h < 290) return 'lavande';
+  if ((h >= 290 || h < 12) && v > 0.55 && s < 0.55) return 'saponaire'; // rose clair ; rouge vif : dahlia
+  return 'dahlia';
+}
+
+/**
+ * Touffe de massif (pur) : boule de la maquette (sphère unité étirée) posée au jardin, petite (moins de 0,7 m de
+ * demi-axe), hors de la maison.
+ */
+export function isFlowerClump(scale: V3, bbox: V3, verts: number): boolean {
+  const unit = bbox.every((b) => Math.abs(b - 1) < 0.08) && verts >= 100;
+  return unit && Math.max(...scale) < 0.7 && Math.min(...scale) > 0.05;
+}
 
 /** Couleur d'un massif en fleurs : rose, mauve, lilas, rouge (pas les bruns : h > 25). Pur. */
 export const isBloom = (c: V3) => {

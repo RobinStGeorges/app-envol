@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { LawnGrid, replaceVegetation } from '../game/maison';
 import { quartierGround } from '../game/terrain';
-import type { Plant } from '../game/vegetationMaison';
+import { isFlowerClump, type Plant } from '../game/vegetationMaison';
 import { PALETTE, harmonise, hsv } from './palette';
 import { toonMat } from './toon';
 
@@ -359,6 +359,30 @@ export function styliseMaquette(house: THREE.Object3D, o: { tile?: number } = {}
       // Objets répétés de la maquette (instances) : déroulés dans le maillage fusionné.
       const im = mesh as THREE.InstancedMesh;
       const world = new THREE.Matrix4(), one = new THREE.Matrix4();
+      // Touffes des massifs fleuris (boules de la maquette) : redessinées en vraies plantes (vegetation.ts).
+      im.geometry.computeBoundingBox();
+      const bb = im.geometry.boundingBox!;
+      const pal = paletteRow(m.map);
+      const uv0 = im.geometry.attributes.uv;
+      const src: RGB = pal && uv0 ? (() => {
+        const w = pal.length / 4;
+        const px = Math.min(w - 1, Math.max(0, Math.floor(uv0.getX(0) * w)));
+        return materialColor(m, [pal[px * 4], pal[px * 4 + 1], pal[px * 4 + 2]]);
+      })() : materialColor(m, averageColor(m.map));
+      const pp = new THREE.Vector3(), qq = new THREE.Quaternion(), ss = new THREE.Vector3();
+      let flowers = 0;
+      for (let i = 0; i < im.count; i++) {
+        im.getMatrixAt(i, one);
+        world.multiplyMatrices(im.matrixWorld, one).decompose(pp, qq, ss);
+        if (!(pp.x > MAISON.x0 && pp.x < MAISON.x1 && pp.z > MAISON.z0 && pp.z < MAISON.z1) && isFlowerClump([ss.x, ss.y, ss.z], [bb.max.x, bb.max.y, bb.max.z], im.geometry.attributes.position.count)) {
+          plants.push({ kind: 'fleurs', c: [pp.x, pp.y, pp.z], r: [ss.x, ss.y, ss.z], color: src });
+          flowers++;
+        }
+      }
+      if (flowers === im.count) {
+        drop.push(mesh);
+        return;
+      }
       for (let i = 0; i < im.count; i++) {
         im.getMatrixAt(i, one);
         const proxy = new THREE.Mesh(im.geometry);

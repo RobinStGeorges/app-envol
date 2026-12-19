@@ -9,3 +9,4 @@ dev-dist
 # de blender/. Le jeu n’utilise que les .glb optimisés de public/oiseaux/.
 blender/sortie/
 blender/out/
+__pycache__/
