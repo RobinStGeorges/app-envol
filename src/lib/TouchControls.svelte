@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   // Commandes tactiles : joystick sous le pouce gauche, bouton « battre des ailes » sous le pouce droit.
   // Le joystick apparaît là où le doigt se pose (plus confortable que fixe). La moitié droite de l'écran
   // (hors boutons) est un second joystick qui tourne la vue (araignée : vise le fil).
@@ -148,7 +149,7 @@
   onpointerleave={() => flap(false)}
   oncontextmenu={(e) => e.preventDefault()}
 >
-  {human ? '⤴️' : walker ? '🐾' : '🪽'}
+  {#if human}⤴️{:else if walker}🐾{:else}<Icon nom="aile" taille="46px" />{/if}
 </button>
 
 <div class="extra">
@@ -181,7 +182,7 @@
     onpointerleave={() => onland?.(false)}
     oncontextmenu={(e) => e.preventDefault()}
   >
-    {perched ? '⬆️' : '⬇️'}
+    <Icon nom={perched ? 'monter' : 'descendre'} taille="28px" />
   </button>
   {/if}
   {#if canHover || walker}
@@ -201,7 +202,7 @@
       onpointerleave={() => !walker && ((hovering = false), onhover?.(false))}
       oncontextmenu={(e) => e.preventDefault()}
     >
-      {walker ? '🏃' : '⏸️'}
+      {#if walker}🏃{:else}<Icon nom="surplace" taille="28px" />{/if}
     </button>
   {/if}
 </div>
@@ -215,12 +216,16 @@
     gap: 0.6rem;
   }
   .small-btn {
+    display: grid;
+    place-items: center;
     width: 60px;
     height: 60px;
     font-size: 1.5rem;
     border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, 0.6);
-    background: rgba(255, 255, 255, 0.22);
+    color: var(--ev-creme);
+    border: 2px solid rgba(255, 247, 234, 0.7);
+    background: rgba(44, 49, 80, 0.28);
+    box-shadow: 0 4px 14px rgba(44, 49, 80, 0.2);
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
@@ -231,7 +236,8 @@
     font-size: 2rem;
   }
   .small-btn.on {
-    background: rgba(255, 255, 255, 0.5);
+    color: var(--ev-encre);
+    background: rgba(255, 182, 72, 0.85);
   }
   .stick-zone {
     position: absolute;
@@ -256,8 +262,9 @@
     margin: 0;
     padding: 0.4rem 0.8rem;
     font-size: 0.9rem;
-    color: #fff;
-    background: rgba(0, 0, 0, 0.3);
+    color: var(--ev-encre);
+    font-weight: 600;
+    background: rgba(255, 247, 234, 0.75);
     border-radius: 999px;
     pointer-events: none;
   }
@@ -284,18 +291,23 @@
     position: absolute;
     right: max(1.2rem, env(safe-area-inset-right));
     bottom: max(1.2rem, env(safe-area-inset-bottom));
+    display: grid;
+    place-items: center;
     width: 88px;
     height: 88px;
     font-size: 2.4rem;
     border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, 0.6);
-    background: rgba(255, 255, 255, 0.22);
+    color: var(--ev-creme);
+    border: 2px solid rgba(255, 247, 234, 0.75);
+    background: rgba(44, 49, 80, 0.3);
+    box-shadow: 0 6px 18px rgba(44, 49, 80, 0.22);
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
   }
   .flap.on {
-    background: rgba(255, 255, 255, 0.5);
+    color: var(--ev-encre);
+    background: rgba(255, 182, 72, 0.9);
     transform: scale(0.94);
   }
 </style>

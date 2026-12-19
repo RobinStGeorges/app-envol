@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
+  import { assetUrl } from './assets';
   // Écran de vol : plein écran, canvas 3D, commandes tactiles, pause.
   import { onMount } from 'svelte';
   import { birdById, type BirdSpec, type DecorSpec } from './catalog';
@@ -133,7 +135,7 @@
           : `${keyFor('up')} marcher · ${keyFor('hover')} courir · ${keyFor('flap')} sauter · souris : regarder (clic pour la capturer)`
         : '';
     if (coarse && !padConnected) {
-      if (mode === 'perched') return 'Posé · glisse vers le haut pour sautiller · 🪽 ou ⬆️ pour repartir';
+      if (mode === 'perched') return 'Posé · glisse vers le haut pour sautiller · bouton aile ou flèche pour repartir';
       if (mode === 'hover') return 'Sur place · haut/bas pour monter ou descendre · gauche/droite pour pivoter';
       return mode === 'landing' ? 'Atterrissage…' : '';
     }
@@ -419,9 +421,9 @@
     </div>
   {:else}
     <div class="hud">
-      <button class="round" aria-label="Pause" onclick={() => setPaused(true)}>⏸</button>
+      <button class="round" aria-label="Pause" onclick={() => setPaused(true)}><Icon nom="pause" taille="22px" /></button>
       {#if missions.length}
-        <button class="round" aria-label="Missions" onclick={openMissions}>🎯</button>
+        <button class="round" aria-label="Missions" onclick={openMissions}><Icon nom="cible" taille="22px" /></button>
       {/if}
       <span class="pill">{bird.name} · {altText} m</span>
     </div>
@@ -429,8 +431,8 @@
     {#if missionStatus && !success && !paused}
       <div class="mission" role="status">
         <div class="mission-row">
-          <strong>🎯 {missionStatus.title}</strong>
-          <button class="mini" aria-label="Arrêter la mission" onclick={stopMission}>✕</button>
+          <strong class="m-titre"><Icon nom="cible" /> {missionStatus.title}</strong>
+          <button class="mini" aria-label="Arrêter la mission" onclick={stopMission}><Icon nom="fermer" /></button>
         </div>
         <span>{missionStatus.progress}</span>
         {#if missionStatus.message}<span class="mission-msg">{missionStatus.message}</span>{/if}
@@ -440,23 +442,24 @@
     {#if missionStatus?.arrow && !success && !paused}
       <div class="indice" role="status" aria-label="Indice : direction de la cible, à {Math.round(missionStatus.arrow.dist)} mètres">
         <svg viewBox="0 0 40 40" width="44" height="44" aria-hidden="true" style:transform="rotate({missionStatus.arrow.angle}rad)">
-          <circle cx="20" cy="20" r="19" fill="rgba(0,0,0,0.45)" />
-          <path d="M20 6 L30 26 L20 21 L10 26 Z" fill="#ffd34a" stroke="#fff" stroke-width="1.5" stroke-linejoin="round" />
+          <circle cx="20" cy="20" r="19" fill="rgba(255,247,234,0.88)" />
+          <path d="M20 6 L30 26 L20 21 L10 26 Z" fill="#ffb648" stroke="#2c3150" stroke-width="1.6" stroke-linejoin="round" />
         </svg>
         <span>Indice · {Math.round(missionStatus.arrow.dist)} m</span>
       </div>
     {/if}
 
     {#if success && missionStatus && !paused}
-      <div class="overlay">
-        <div class="fc-card stack center menu">
-          <h2>🎉 Mission réussie !</h2>
+      <div class="overlay ev-fondu">
+        <div class="fc-card stack center menu reussite">
+          <span class="eclat" aria-hidden="true"><Icon nom="etincelle" taille="40px" /></span>
+          <h2>Mission réussie !</h2>
           <p><strong>{missionStatus.title}</strong></p>
           {#if success.unlocked}
             {@const nb = birdById(success.unlocked)}
             <div class="unlock">
               <img src={apercu('oiseau', nb.id)} alt="" width="120" height="90" />
-              <p>🔓 Nouvel animal débloqué : <strong>{nb.name}</strong> !</p>
+              <p><Icon nom="deverrou" /> Nouvel animal débloqué : <strong>{nb.name}</strong> !</p>
               <p class="fc-muted small">Choisis-le au prochain départ (« Changer d'oiseau ou de carte »).</p>
             </div>
           {/if}
@@ -473,7 +476,15 @@
 
 
     {#if loading}
-      <div class="overlay"><p class="loading">{decor.model ? 'Chargement de la maison…' : realistic ? 'Préparation du décor réaliste…' : bird.climber ? "L'araignée arrive…" : bird.human ? `${bird.name} arrive…` : bird.walker ? 'Le chat arrive…' : 'Préparation du vol…'}</p></div>
+      <!-- Chargement illustré : l'image de l'écran titre, le nom de la carte et une barre qui avance. -->
+      <div class="chargement">
+        <img class="ch-fond" src={decor.charte ? assetUrl('apercus/titre-maison.webp') : apercu('decor', decor.id)} alt="" />
+        <div class="ch-carte ev-fondu">
+          <p class="ch-titre">{decor.name}</p>
+          <p class="loading">{decor.model ? 'Le quartier se prépare…' : realistic ? 'Préparation du décor réaliste…' : bird.climber ? "L'araignée arrive…" : bird.human ? `${bird.name} arrive…` : bird.walker ? 'Le chat arrive…' : 'Préparation du vol…'}</p>
+          <div class="ch-barre" role="progressbar" aria-label="Chargement"><span></span></div>
+        </div>
+      </div>
     {/if}
 
     {#if coarse && !paused}
@@ -496,7 +507,7 @@
       <div class="slow">
         <span>Ça rame un peu ?</span>
         <button class="fc-btn" onclick={() => onstandard?.()}>{realistic ? 'Qualité normale' : 'Qualité basse'}</button>
-        <button class="fc-btn" aria-label="Fermer" onclick={() => ((slow = false), (slowCount = -1000))}>✕</button>
+        <button class="fc-btn" aria-label="Fermer" onclick={() => ((slow = false), (slowCount = -1000))}><Icon nom="fermer" /></button>
       </div>
     {/if}
 
@@ -594,12 +605,14 @@
     flex-direction: column;
     gap: 0.15rem;
     align-items: flex-end;
-    padding: 0.4rem 0.8rem;
-    border-radius: 14px;
-    background: rgba(0, 0, 0, 0.55);
-    color: #fff;
+    padding: 0.45rem 0.85rem;
+    border-radius: 16px;
+    background: rgba(255, 247, 234, 0.9);
+    color: var(--ev-encre);
+    box-shadow: 0 6px 18px rgba(44, 49, 80, 0.2);
     font-size: 0.95rem;
     max-width: min(46vw, 24rem);
+    animation: ev-fondu 0.3s ease both;
     text-align: right;
     pointer-events: auto;
     z-index: 3;
@@ -641,17 +654,58 @@
     width: 100%;
   }
   .mission-msg {
-    color: #ffd34a;
+    color: #b3640a;
+    font-weight: 700;
+    animation: ev-fondu 0.3s ease both;
+  }
+  .m-titre {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-family: var(--ev-titre);
     font-weight: 600;
   }
+  .m-titre :global(.ev-icone) {
+    color: var(--ev-accent-fort);
+  }
   .mini {
+    display: grid;
+    place-items: center;
     min-width: 32px;
     min-height: 32px;
     border-radius: 50%;
     border: none;
-    background: rgba(255, 255, 255, 0.2);
-    color: #fff;
-    font-size: 0.9rem;
+    background: rgba(74, 78, 134, 0.12);
+    color: var(--ev-encre);
+  }
+  .reussite h2 {
+    margin: 0;
+    font-size: 1.7rem;
+  }
+  .eclat {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    margin: -0.2rem auto 0;
+    border-radius: 50%;
+    color: var(--ev-encre);
+    background: radial-gradient(circle, #ffd58a, var(--ev-accent));
+    box-shadow: 0 0 0 8px rgba(255, 182, 72, 0.25);
+    animation: eclat 1.2s ease-out both;
+  }
+  @keyframes eclat {
+    0% {
+      transform: scale(0.3) rotate(-40deg);
+      opacity: 0;
+    }
+    60% {
+      transform: scale(1.15) rotate(8deg);
+      opacity: 1;
+    }
+    100% {
+      transform: scale(1) rotate(0);
+    }
   }
   .hud {
     position: absolute;
@@ -662,24 +716,29 @@
     gap: 0.6rem;
   }
   .round {
+    display: grid;
+    place-items: center;
     width: 48px;
     height: 48px;
-    font-size: 1.3rem;
     border-radius: 50%;
     border: none;
-    color: #fff;
-    background: rgba(0, 0, 0, 0.35);
+    color: var(--ev-encre);
+    background: rgba(255, 247, 234, 0.82);
+    box-shadow: 0 4px 14px rgba(44, 49, 80, 0.22);
+    cursor: pointer;
   }
   .pill {
     max-width: 42vw;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    padding: 0.35rem 0.8rem;
-    color: #fff;
-    background: rgba(0, 0, 0, 0.35);
+    padding: 0.35rem 0.85rem;
+    color: var(--ev-encre);
+    background: rgba(255, 247, 234, 0.72);
     border-radius: 999px;
-    font-size: 0.95rem;
+    font-size: 0.9rem;
+    font-weight: 700;
+    box-shadow: 0 4px 14px rgba(44, 49, 80, 0.15);
   }
   .rotate {
     position: absolute;
@@ -700,7 +759,58 @@
     display: grid;
     place-items: center;
     padding: 1rem;
-    background: rgba(0, 0, 0, 0.45);
+    background: rgba(44, 49, 80, 0.42);
+  }
+  .chargement {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    background: #3b3f6e;
+  }
+  .ch-fond {
+    position: absolute;
+    inset: -4%;
+    width: 108%;
+    height: 108%;
+    object-fit: cover;
+    filter: blur(3px) saturate(1.05);
+    opacity: 0.9;
+  }
+  .ch-carte {
+    position: relative;
+    width: min(360px, 86vw);
+    padding: 1.1rem 1.4rem 1.3rem;
+    border-radius: 22px;
+    text-align: center;
+    color: var(--ev-encre);
+    background: rgba(255, 247, 234, 0.9);
+    box-shadow: 0 14px 40px rgba(44, 49, 80, 0.3);
+  }
+  .ch-titre {
+    margin: 0;
+    font: 600 1.6rem var(--ev-titre);
+  }
+  .ch-barre {
+    height: 10px;
+    margin-top: 0.8rem;
+    border-radius: 999px;
+    overflow: hidden;
+    background: rgba(74, 78, 134, 0.14);
+  }
+  .ch-barre span {
+    display: block;
+    height: 100%;
+    width: 0;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--ev-accent), #ffd58a);
+    animation: avance 9s cubic-bezier(0.1, 0.7, 0.2, 1) forwards;
+  }
+  @keyframes avance {
+    to {
+      width: 92%;
+    }
   }
   .menu {
     width: min(360px, 100%);
@@ -713,9 +823,10 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.35rem 0.5rem 0.35rem 0.9rem;
-    color: #fff;
-    background: rgba(0, 0, 0, 0.45);
-    border-radius: 14px;
+    color: var(--ev-encre);
+    background: rgba(255, 247, 234, 0.9);
+    border-radius: 16px;
+    box-shadow: 0 6px 18px rgba(44, 49, 80, 0.2);
   }
   .slow .fc-btn {
     min-height: 44px;
@@ -727,16 +838,21 @@
     transform: translateX(-50%);
     max-width: min(90vw, 640px);
     margin: 0;
-    padding: 0.45rem 0.9rem;
-    color: #fff;
+    padding: 0.45rem 1rem;
+    color: var(--ev-encre);
     text-align: center;
-    background: rgba(0, 0, 0, 0.45);
-    border-radius: 12px;
+    background: rgba(255, 247, 234, 0.82);
+    border-radius: 999px;
+    font-weight: 600;
+    box-shadow: 0 4px 14px rgba(44, 49, 80, 0.18);
     pointer-events: none;
+    animation: ev-fondu 0.35s ease both;
   }
   .loading {
-    color: #fff;
-    font-size: 1.1rem;
+    margin: 0.2rem 0 0;
+    color: var(--fc-muted);
+    font-size: 1rem;
+    font-weight: 600;
   }
   .small {
     font-size: 0.85rem;

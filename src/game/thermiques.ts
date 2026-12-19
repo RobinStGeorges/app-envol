@@ -95,6 +95,19 @@ export function buildThermalVisuals(
   const mat = track(
     new THREE.PointsMaterial({ color: '#fffaf0', size: 0.35, sizeAttenuation: true, transparent: true, opacity: 0.75, depthWrite: false }),
   );
+  // Duvets ronds et flous (pas des carrés) quand le navigateur sait dessiner la texture.
+  const disc = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+  const g2 = disc?.getContext('2d');
+  if (disc && g2) {
+    disc.width = disc.height = 32;
+    const gr = g2.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.45, 'rgba(255,255,255,0.75)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g2.fillStyle = gr;
+    g2.fillRect(0, 0, 32, 32);
+    mat.map = track(new THREE.CanvasTexture(disc));
+  }
   const pts = new THREE.Points(geo, mat);
   pts.frustumCulled = false;
   scene.add(pts);

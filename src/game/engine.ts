@@ -222,11 +222,16 @@ export function setupShadows(
 
 export async function startEngine(o: EngineOptions): Promise<Engine> {
   const scene = new THREE.Scene();
-  const realistic = !!o.realistic;
+  // Carte au style de la charte (tranche verticale : la maison) : jamais le mode réaliste, ses trois qualités à elle.
+  const charte = !!o.decor.charte;
+  const realistic = !!o.realistic && !charte;
   const quality = o.quality ?? (realistic ? 'max' : 'normal');
   const props = { props: !realistic, mobile: o.detail === 'mobile', quality };
   let world: WorldInfo;
-  if (o.decor.model === 'maison') {
+  if (charte) {
+    const { buildMaisonCharte } = await import('./maisonCharte');
+    world = await buildMaisonCharte(scene, o.decor, props);
+  } else if (o.decor.model === 'maison') {
     // Chargé à la demande : le modèle de la maison (~700 Ko) n'est téléchargé que pour cette carte.
     const { buildMaison } = await import('./maison');
     world = await buildMaison(scene, o.decor, import.meta.env.BASE_URL, props);
@@ -235,8 +240,11 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   }
 
   const renderer = new THREE.WebGLRenderer({ canvas: o.canvas, antialias: true, powerPreference: 'high-performance' });
+  if (world.toneMapping !== undefined) renderer.toneMapping = world.toneMapping;
   let resolution: Resolution = o.resolution ?? 'haute';
-  renderer.setPixelRatio(pixelRatioFor(resolution, window.devicePixelRatio));
+  // La carte peut plafonner la finesse de l'image selon la qualité (charte : téléphone fluide).
+  const ratioFor = (r: Resolution) => Math.min(pixelRatioFor(r, window.devicePixelRatio), world.maxPixelRatio ?? Infinity);
+  renderer.setPixelRatio(ratioFor(resolution));
 
   // Chat : caméra cadrée sur un animal bas et compact (comme un oiseau de ~20 cm), collisions à sa vraie taille.
   const climber = !!o.bird.climber;
@@ -299,6 +307,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     }
   }
   bird.root.rotation.order = 'YXZ';
+  // Charte : l'animal joué prend l'ombrage de la carte, avec un liseré bien visible à contre-jour.
+  world.adopt?.(bird.root, { rim: 1 });
   // L'animal joué porte toujours son ombre (sauf les coques de fourrure du chat, une seule suffit).
   bird.root.traverse((x) => (x.userData.keepShadow = !x.name.includes('coque')));
   scene.add(bird.root);
@@ -335,7 +345,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const thermalViz = buildThermalVisuals(scene, thermals, groundAt, track, mobile);
   let thermalScale = 1;
   const clock = new SkyClock(monde.cycle, monde.meteo, night);
-  const skyFx = buildSky(scene, track, { mobile, lights: !realistic });
+  const skyFx = world.sky ?? buildSky(scene, track, { mobile, lights: !realistic });
   let sky: SkyState = clock.update(0);
   const makeWild = () =>
     buildWildBirds(scene, o.decor.id, groundAt, thermals, track, {
@@ -364,9 +374,11 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   let fauna = monde.faune ? makeFauna() : null;
 
   // ---------- Ombres du soleil (qualité normale ; le mode réaliste a les siennes) ----------
-  const shadows = !realistic && quality === 'normal' ? setupShadows(renderer, scene, { mobile, ground: world.ground, water: world.water }) : null;
+  const wantShadows = world.shadows ?? (!realistic && quality === 'normal');
+  const shadows = wantShadows ? setupShadows(renderer, scene, { mobile, ground: world.ground, water: world.water }) : null;
   shadows?.flag(scene);
   fx?.adopt(scene);
+  world.adopt?.(scene);
   let skyTick = 0;
   // Bord de mer : fonds marins (algues, coraux, bancs de poissons, crabes).
   const sea =
@@ -384,6 +396,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   let mission: MissionTracker | null = null;
   let missionDone = false;
   let missionKey = '';
+  let missionStep = -1;
   const arrowV = new THREE.Vector3();
   // Chouette : vision nocturne (passe d'image centrée sur le regard). En mode réaliste elle s'ajoute à la
   // chaîne existante ; en style standard, petite chaîne dédiée, utilisée seulement quand il fait nuit.
@@ -507,6 +520,11 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       : undefined,
     lift: thermals.length ? (x: number, y: number, z: number) => liftAt(thermals, x, y, z, thermalScale) : undefined,
   };
+  {
+    const col = o.bird.colors as Record<string, string | undefined>;
+    const plumage = ['back', 'belly', 'wings', 'head', 'chest', 'tail', 'wingBar', 'face'].map((k) => col[k]).filter((c): c is string => !!c);
+    world.setPlayer?.({ wingspan: o.bird.wingspan, cruise: params.cruise, colors: plumage });
+  }
   const sp = world.spawn;
   let state: FlightState = {
     ...initialState(0),
@@ -725,7 +743,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
         bird.animate(state, c.flap || (!!c.hover && !o.bird.canHover)); // en freinant, l'oiseau bat des ailes
       }
       placeCamera(dt);
-      world.update?.(dt, camera);
+      world.update?.(dt, camera, state);
       // Heure et météo : la carte de nuit garde ses lumières (seule la météo y joue).
       windTime.value += dt;
       waterTime.value += dt;
@@ -797,7 +815,16 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       rays?.update(dt, camera, under, night ? 0.15 : Math.max(0, sky.daylight) * (1 - 0.5 * sky.overcast));
       if (mission && !missionDone) {
         const st = mission.update({ state, prev, dt, flapping: c.flap || (!!c.hover && !o.bird.canHover), camera });
-        if (st.phase === 'reussie') missionDone = true;
+        if (st.phase === 'reussie') {
+          missionDone = true;
+          world.fx?.('reussite', state);
+        } else {
+          // Une étape de plus (« Nids : 3/5 ») : petites étincelles (pas pour les compteurs de secondes).
+          const m = /(\d+)\s*\/\s*\d+(?!\s*s\b)/.exec(st.progress);
+          const n = m ? +m[1] : -1;
+          if (n > missionStep && missionStep >= 0) world.fx?.('etape', state);
+          missionStep = n;
+        }
         // Indice : direction de la cible par rapport à la caméra (flèche à l'écran).
         if (st.target) {
           camera.getWorldDirection(arrowV);
@@ -849,6 +876,25 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     (window as unknown as { __envolSea?: unknown }).__envolSea = sea;
     (window as unknown as { __envolLiving?: unknown }).__envolLiving = { get wild() { return wild; }, get fauna() { return fauna; }, thermals, groundAt, spiderSurface, webcast };
     (window as unknown as { __envolBird?: unknown }).__envolBird = bird.root;
+    (window as unknown as { __envolRenderer?: unknown }).__envolRenderer = renderer;
+    // Ce qu'il y a sous un point de l'écran (0..1) : objet, matériau, point touché, couleur du sommet.
+    (window as unknown as { __envolPick?: unknown }).__envolPick = (sx: number, sy: number) => {
+      const rc = new THREE.Raycaster();
+      rc.setFromCamera(new THREE.Vector2(sx * 2 - 1, 1 - sy * 2), camera);
+      return rc.intersectObjects(scene.children, true).slice(0, 4).map((h) => {
+        const m = h.object as THREE.Mesh;
+        const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.MeshLambertMaterial | undefined;
+        const col = m.geometry?.attributes?.color, am = m.geometry?.attributes?.aMat;
+        const vi = h.face?.a ?? -1;
+        return {
+          name: m.name, type: m.type, mat: mat?.name, color: mat?.color?.getHexString(),
+          vcol: col && vi >= 0 ? [col.getX(vi), col.getY(vi), col.getZ(vi)].map((v) => +v.toFixed(3)) : null,
+          aMat: am && vi >= 0 ? am.getX(vi) : null,
+          point: h.point.toArray().map((v) => +v.toFixed(2)), dist: +h.distance.toFixed(2),
+          parent: m.parent?.name, id: m.id,
+        };
+      });
+    };
     w.__envol = (patch) => {
       if (patch) {
         state = { ...state, ...patch };
@@ -895,7 +941,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     setResolution(r) {
       if (r === resolution) return;
       resolution = r;
-      const pr = pixelRatioFor(r, window.devicePixelRatio);
+      const pr = ratioFor(r);
       renderer.setPixelRatio(pr);
       fx?.setPixelRatio(pr);
       visionChain?.setPixelRatio(pr);
@@ -909,12 +955,14 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       mission?.dispose();
       mission = null;
       missionDone = false;
+      missionStep = -1;
       const def = MISSIONS.find((m) => m.id === id);
       if (!def) return;
       wild ??= makeWild();
       fauna ??= makeFauna();
       shadows?.flag(scene);
       fx?.adopt(scene);
+      world.adopt?.(scene);
       const w = wild;
       const f = fauna;
       mission = def.create(
@@ -960,6 +1008,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
           drum: (pan, gain) => o.onSfx?.({ kind: 'tambour', size: 0.2, strength: gain, pan }),
         },
       );
+      // Repères de la mission (nid, œufs, brindilles…) au style de la carte.
+      world.adopt?.(scene);
     },
     stopMission() {
       mission?.dispose();

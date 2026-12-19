@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import type { DecorSpec } from '../lib/catalog';
 import type { Colliders } from './colliders';
+import type { SkyState } from './ciel';
 import { CEILING, heightAt, mulberry32, seedOf, WORLD_RADIUS } from './terrain';
 import { buildMontagne } from './montagne';
 import { buildCanyon, CANYON } from './canyon';
@@ -54,9 +55,35 @@ export interface WorldInfo {
   grassAt?: (x: number, z: number) => number | null;
   /** Centres des hardes de bouquetins (montagne ; missions). */
   herds?: () => { x: number; z: number }[];
-  /** Éléments vivants du décor (animaux, nuages), appelé à chaque image. */
-  update?: (dt: number, camera?: THREE.Camera) => void;
+  /** Éléments vivants du décor (animaux, nuages), appelé à chaque image (`player` : l'animal joué). */
+  update?: (dt: number, camera?: THREE.Camera, player?: PlayerView) => void;
+  // ---- Cartes au style de la charte (maisonCharte.ts) ----
+  /** Ciel, lumières et brume gérés par la carte selon l'heure et la météo (à la place de buildSky). */
+  sky?: { update(s: SkyState, camera: THREE.Camera, dt: number): void };
+  /** Rendu de l'image (charte : NeutralToneMapping). */
+  toneMapping?: THREE.ToneMapping;
+  /** Met au style de la carte des objets ajoutés ensuite (animaux, repères des missions, animal joué). */
+  adopt?: (root: THREE.Object3D, o?: { rim?: number }) => void;
+  /** Finesse maximale de l'image (pixels de rendu par pixel CSS) pour la qualité choisie. */
+  maxPixelRatio?: number;
+  /** Ombres du soleil voulues par la carte (sinon : règle générale du moteur). */
+  shadows?: boolean;
+  /** L'animal joué (taille, vitesse de croisière, couleurs), pour les effets de la carte. */
+  setPlayer?: (p: { wingspan: number; cruise: number; colors: string[] }) => void;
+  /** Effet ponctuel : une mission avance (« etape ») ou réussit (« reussite »), là où est l'animal. */
+  fx?: (kind: 'reussite' | 'etape', at: { x: number; y: number; z: number }) => void;
   dispose: () => void;
+}
+
+/** Ce que le décor voit de l'animal joué (effets, ombre portée simplifiée). */
+export interface PlayerView {
+  x: number;
+  y: number;
+  z: number;
+  mode: string;
+  speed: number;
+  pitch: number;
+  yaw: number;
 }
 
 export interface BuildOptions {

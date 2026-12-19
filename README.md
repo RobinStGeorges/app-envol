@@ -95,6 +95,22 @@ Après une modification de la maquette, relancer l'export : voir l'en-tête de `
 - **Oiseaux sauvages** (`src/game/oiseauxSauvages.ts`, table `presenceFor`) : adaptés à chaque carte — gypaète, aigle, buses, chocards et hirondelles de rochers en montagne ; mouettes, goélands, cormorans à la mer ; moineaux, mésanges, merles, pies, pigeons, hirondelles, nuées d'étourneaux à la maison (gypaète : vraie rareté, de l'ordre d'une apparition par heure et demie de jeu) ; chauves-souris et hulottes la nuit. Rapaces qui tournent dans les thermiques, vol ondulé des passereaux, troupes qui suivent un meneur, hirondelles au ras du sol. Modèles de 3 maillages.
 - **Autres animaux** (`src/game/faune.ts`, modèles dans `src/game/animaux.ts`) : corps, cou et tête en « lofts » lisses (`formes.ts` : suite de sections elliptiques, comme les couples d'une coque), pattes en deux segments avec genou qui plie au pas (grands animaux), pelage peint en couleurs de sommets (un seul matériau, fusionné par articulation) : dessous plus clair, miroir blanc du chevreuil et du cerf, poitrail blanc et chaussettes noires du renard, queue en panache à pointe blanche, selle noire du beagle, collier blanc du border collie, plastron du chat du quartier, crinière du sanglier et ses défenses, ~320 piquants du hérisson (bruns à pointe claire), lézard moucheté plaqué au sol ; yeux avec reflet, truffe, oreilles à intérieur clair (tombantes chez le labrador et le beagle) qui bougent et se couchent dans la fuite. Canards colverts (mâle à tête verte et collier blanc, cane brune) en un dessin. Aperçu : `apercu.html?animal=<id>`. Les animaux : chevreuils, renards, lapins (en bonds), marmottes, sangliers, hérissons (la nuit), chat du quartier ; canards sur l'eau, poissons qui sautent, papillons le jour, lucioles le soir. Ils fuient quand on s'approche (`stepCritter`, testé dans `monde.test.ts`).
 
+## Nouveaux graphismes : la charte (tranche verticale)
+
+La carte **« La maison »** (`charte: true` dans `catalog.ts`) est dessinée dans le style de la **charte graphique** (doc « Charte graphique d'Envol ») : stylisé soigné façon Alba, Sky ou Firewatch, ombrage doux, couleurs tirées d'une palette de 15 teintes. Les autres cartes gardent leur style en attendant d'y passer une par une.
+
+- **Carte** : `src/game/maisonCharte.ts` (mêmes collisions, même relief que `maison.ts` ; départ au fond du jardin, face à la maison). La maquette (`maison.glb`) est peinte et fusionnée par `src/style/jardin.ts` : couleurs rapprochées de la palette (`harmonise`), **matières dessinées par le shader** sans texture photo (tuiles en rangs avec relief, crépi grainé, planches et volets à lames, dalles et pierres à joints, feuillage peint sur les blocs verts, pelouse nuancée, pied des murs assombri : `classify`, `MATIERE`), découpée en **dalles de 32 m** que la caméra écarte hors champ. L'intérieur de la maison (`interieurMaison`) ne porte pas d'ombre et n'est dessiné qu'à moins de 14 m.
+- **Ombrage** : `src/style/toon.ts` ajoute au matériau Lambert les tons fondus, les ombres teintées (jamais noires), le liseré à contre-jour, la brume au ras du sol et l'étalonnage de l'image ; uniformes partagés (`U`). Vitres qui reflètent le ciel et s'allument la nuit.
+- **Végétation** : `src/style/vegetation.ts` (houppiers en touffes tournées vers la caméra, troncs, haies, arbustes en fleurs `bloom`, ombres de contact peintes ; les ombres des feuillages viennent de formes simples sur le calque 1, invisibles à l'écran). **Herbe et fleurs autour de la caméra** : `src/style/herbe.ts` (cases de 4 m semées une fois, toujours pareil, recopiées dans un seul maillage quand la caméra change de case ; elles rapetissent au bord du rayon et s'écartent tout contre la caméra). Pas d'herbe sous une terrasse ou une marche (`top` : plus haute surface à plat).
+- **Ciel et heure** : `src/style/ciel.ts` (dégradé, halo du soleil, étoiles et aurore la nuit, nuages) ; l'ambiance suit l'heure (20 min par jour) et la météo du jeu en mélangeant les quatre heures de la charte (`ambianceDuCiel`, `palette.ts`, testé) ; pluie, lucioles le soir.
+- **Animaux** : tout ce qui arrive ensuite (animal joué, faune, repères des missions) passe à l'ombrage de la charte (`src/style/adopte.ts`, `world.adopt`) ; la fourrure du chat garde son shader. La mésange (et tous les oiseaux Blender, `gltfBird.ts`) a un reflet dans l'œil, cligne, tourne la tête par petits coups quand elle est posée, respire, et sa queue équilibre les virages.
+- **Réactions** : `src/style/effets.ts` — plumes au décollage et à l'atterrissage, traînées au bout des ailes en piqué, pollen dans la lumière, feuilles qui tombent des arbres proches, étincelles quand une mission avance (« Nids : 3/5 ») ou réussit (`world.fx`).
+- **Qualités** (`presetCharte`, testé) : Bas = pas d'ombres en temps réel (tache sous l'oiseau), herbe dans 8,5 m ; Normal = ombres du soleil, herbe dans 10 m (téléphone) ou 13 m (PC) ; Max = herbe et fleurs plus denses dans 16 m, image plus fine. Finesse d'image plafonnée par qualité (`maxPixelRatio`). Pas de mode réaliste sur cette carte.
+- **Menus** : écran titre (`lib/Titre.svelte` : la maison au couchant, une mésange qui passe, un seul bouton Jouer), choix de la carte et de l'animal, HUD, pause et chargement aux couleurs de la charte ; polices **Fredoka** (titres) et **Nunito** (textes), libres (OFL, `src/assets/fonts/`) ; icônes au trait (`lib/Icon.svelte`) à la place des emojis.
+- **Page de la charte** : `style.html` (scène test : un coin du jardin et la mésange, aux 4 heures) — `npx vite build --config vite.style.config.ts` (sortie `dist-style/`, page autonome).
+- **Illustrations** : `public/apercus/titre-maison.webp` (écran titre) et `decor-maison.webp` (vignette) sont des rendus du jeu, interface cachée : `python scripts/rendu-charte.py` (serveur de dev lancé).
+- Crochets de dev : `__charte` (pelouses, herbe, effets, ambiance), `__envolPick(x, y)` (objet sous un point de l'écran), `__envolRenderer`.
+
 ## Qualité des graphismes : Bas, Normal, Max
 
 Trois niveaux (`settings.graphics` : `bas` | `normal` | `max`, ou `auto`), au choix sur l'écran « Choisis ton animal » et dans Pause → Paramètres → Image (changer relance la partie). `qualityFor` (testé) : auto = Max sur PC, Normal sur téléphone ; Max n'est jamais utilisé sur téléphone (bouton grisé « (PC) »). Anciens réglages : « standard » → Normal, « réaliste » → Max (`parseGraphics`).
@@ -149,7 +165,8 @@ La manette Xbox est lue avec la Gamepad API du navigateur (Chrome, Edge, Firefox
 - **Fonds marins** rangés par cases de 40 m (un dessin par case, caché au-delà de ce que laisse voir l'eau, rien depuis le ciel) : 1,23 million → ~40 000 triangles depuis la plage.
 - **Arbres low-poly** en instances (4 dessins pour toute la forêt au lieu de ~670 objets) avec une nuance par arbre et le vent dans les feuillages (`vent.ts`, aussi sur les arbres du parc).
 - **Animaux** : les pièces fixes de chaque animal sont fusionnées (`fusion.ts` : bouquetin 28 → 14 dessins ; les couleurs de sommets sont gardées) ; bouquetins cachés au-delà de 260 m.
-- **Ombres (qualité Normale)** : une seule carte d'ombre autour du joueur. Mesures `__envolInfo()` (navigateur logiciel, mésange) : maison 404 dessins / 504 000 triangles sur PC, 273 / 300 000 sur téléphone en Normal, 180 / 130 000 en Bas ; forêt 64 / 164 000 (PC), 50 / 77 000 (téléphone), 25 / 49 000 (Bas).
+- **Ombres (qualité Normale)** : une seule carte d'ombre autour du joueur. Mesures `__envolInfo()` (navigateur logiciel, mésange) : forêt 64 / 164 000 (PC), 50 / 77 000 (téléphone), 25 / 49 000 (Bas).
+- **Maison (charte)**, mêmes mesures, ombres comprises : téléphone Bas ≈ 70 dessins / 200 000 triangles, Normal ≈ 100 / 330 000 ; PC Normal ≈ 130-150 / 515 000, Max ≈ 140 / 715 000 (avant : 404 / 504 000 sur PC, 273 / 300 000 sur téléphone).
 - **Menu d'accueil sans Three.js** (fiches des missions dans `lib/missionList.ts`) ; **mode réaliste** : les ~20 textures d'ez-tree sortent du JavaScript à la construction (plugin `ezTreeTextures` dans `vite.config.ts`) : 4 Mo → 94 Ko de code, images en cache.
 - Le HUD ne se met à jour qu'au dixième de mètre près. En dev, `__envolInfo()` donne les appels de dessin et les triangles de l'image.
 
@@ -162,6 +179,8 @@ src/
   lib/padMenu.ts       Navigation des menus à la manette (un appui = une action)
   lib/catalog.ts       Oiseaux et décors sélectionnables (couleurs, vitesse, agilité…)
   lib/settings.ts      Réglages locaux, lecture tolérante
+  lib/Titre.svelte     Écran titre (charte) : la maison en fond, une mésange qui passe, bouton Jouer
+  lib/Icon.svelte      Icônes de la charte (trait arrondi, à la place des emojis)
   lib/Home.svelte      Accueil, étape 1 : choix de la carte (grille 2 colonnes avec aperçus), réglages
   lib/ChoixOiseau.svelte  Étape 2 : choix de l'oiseau (image du modèle), graphismes, décollage
   lib/gridNav.ts       Curseur dans les grilles (manette, flèches), chemin des aperçus
@@ -171,7 +190,10 @@ src/
   game/flight.ts       Physique de vol arcade (fonctions pures, testées)
   game/terrain.ts      Relief des décors (pur, testé) : sert au rendu ET à la collision
   game/colliders.ts    Collisions sphère / boîtes orientées avec grille spatiale (pur, testé)
-  game/maison.ts       Carte « La maison » : charge le .glb et les collisions, quartier autour
+  game/maison.ts       Carte « La maison » (ancien style) : charge le .glb et les collisions, quartier autour
+  game/maisonCharte.ts Carte « La maison » dans le style de la charte (utilisée par le jeu)
+  style/               Charte graphique : palette et ambiances, ombrage, maquette peinte, végétation,
+                       herbe autour de la caméra, ciel, effets, adoption des animaux, scène test
   game/realiste.ts     Mode « Graphismes réalistes » (PC)
   game/world.ts        Construction Three.js d'un décor
   game/bird.ts         Oiseau low-poly construit en code (remplaçable par un .glb)
@@ -190,7 +212,7 @@ src/
 
 La 3D (Three.js, ~140 Ko compressés) n'est chargée qu'au décollage, pour que l'accueil s'ouvre vite.
 
-**Lancer une partie** : `#/` choix de la carte → `#/oiseau` choix de l'oiseau (toucher un oiseau fait décoller) → `#/vol`. Quitter une partie ramène au choix de l'oiseau.
+**Lancer une partie** : `#/` écran titre → `#/cartes` choix de la carte → `#/oiseau` choix de l'oiseau (toucher un oiseau fait décoller) → `#/vol`. Quitter une partie ramène au choix de l'oiseau.
 
 **Textures des matières** (`public/textures/matiere-*.webp`) : à régénérer avec `python scripts/matieres.py` si on change leur dessin ; elles sont versionnées comme les cartes (`assetUrl`).
 

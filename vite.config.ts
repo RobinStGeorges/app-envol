@@ -57,7 +57,7 @@ export default defineConfig({
         navigateFallback: '/envol/index.html',
         navigateFallbackAllowlist: [/^\/envol\/(index\.html)?$/],
         cleanupOutdatedCaches: true,
-        globPatterns: ['**/*.{js,css,html,svg}'],
+        globPatterns: ['**/*.{js,css,html,svg,woff2}'],
         // Le mode réaliste (PC) n'est jamais pré-téléchargé : les téléphones ne l'utilisent pas.
         globIgnores: ['**/realiste-*.js', '**/ez-tree*.js'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024, // Three.js pèse ~700 Ko

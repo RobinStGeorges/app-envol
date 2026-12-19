@@ -86,10 +86,11 @@ export function skinnedBounds(model: THREE.Object3D): THREE.Box3 {
   return box;
 }
 
-export async function loadGltfBird(b: BirdSpec, url: string): Promise<BirdModel> {
+export async function loadGltfBird(b: BirdSpec, url: string, data?: ArrayBuffer): Promise<BirdModel> {
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.loadAsync(url);
+  // `data` : le .glb déjà en mémoire (page autonome de la scène test, qui ne peut pas servir de .glb).
+  const gltf = data ? await loader.parseAsync(data, '') : await loader.loadAsync(url);
   const model = gltf.scene;
 
   const disposables: { dispose(): void }[] = [];
@@ -142,6 +143,37 @@ export async function loadGltfBird(b: BirdSpec, url: string): Promise<BirdModel>
   });
   const ailes = [wing('R'), wing('L')];
   const tete = os('tete');
+  const queue = os('queue');
+
+  // Yeux (maillages « Œil » portés par l'os de la tête) : un reflet de lumière blanc sur chacun (charte :
+  // un regard vivant), et un clignement de temps en temps (l'œil s'aplatit le temps d'un battement de cils).
+  const yeux: { mesh: THREE.Mesh; sy: number }[] = [];
+  model.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || (m as THREE.SkinnedMesh).isSkinnedMesh) return;
+    const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material;
+    if (/œil|oeil/i.test(m.name) || /œil|oeil/i.test(mat?.name ?? '')) yeux.push({ mesh: m, sy: m.scale.y });
+  });
+  if (yeux.length) {
+    model.updateMatrixWorld(true);
+    const centre = new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3());
+    const refletGeo = new THREE.SphereGeometry(0.2, 8, 6);
+    const refletMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+    refletMat.userData.noToon = true;
+    disposables.push(refletGeo, refletMat);
+    const w = new THREE.Vector3(), out = new THREE.Vector3();
+    for (const { mesh } of yeux) {
+      mesh.getWorldPosition(w);
+      // Vers l'extérieur de la tête, un peu vers le haut et vers l'avant (-Z) : là où le ciel se reflète.
+      out.set(w.x - centre.x, 0, 0).normalize().add(new THREE.Vector3(0, 0.55, -0.55)).normalize();
+      const tip = w.clone().addScaledVector(out, 0.8 * mesh.getWorldScale(new THREE.Vector3()).x);
+      const reflet = new THREE.Mesh(refletGeo, refletMat);
+      reflet.name = 'reflet';
+      reflet.userData.noToon = true;
+      reflet.position.copy(mesh.worldToLocal(tip));
+      mesh.add(reflet);
+    }
+  }
 
   // Mise à l'échelle : l'envergure du modèle (ailes déployées au repos) devient l'envergure réelle.
   const box = skinnedBounds(model);
@@ -153,6 +185,13 @@ export async function loadGltfBird(b: BirdSpec, url: string): Promise<BirdModel>
   let fold = 0; // 0 = ailes déployées, 1 = repliées (clé de forme)
   let legs = 0; // 0 = pattes rentrées, 1 = posées
   let last = performance.now();
+  // Vie au repos : clignements, regard qui saute d'un côté à l'autre (comme un vrai passereau), respiration.
+  let blinkIn = 1.5 + Math.random() * 2;
+  let blink = 0;
+  let lookIn = 1;
+  let lookYaw = 0, lookPitch = 0, headYaw = 0, headPitch = 0;
+  let tailRoll = 0, tailLift = 0;
+  let t = 0;
 
   return {
     root,
@@ -160,6 +199,7 @@ export async function loadGltfBird(b: BirdSpec, url: string): Promise<BirdModel>
       const now = performance.now();
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
+      t += dt;
       const perched = s.mode === 'perched';
       const k = 1 - Math.exp(-dt * 10);
       fold += ((perched ? 1 : 0) - fold) * k;
@@ -202,8 +242,35 @@ export async function loadGltfBird(b: BirdSpec, url: string): Promise<BirdModel>
         if (a.cuisse) rotate(a.cuisse, [[AXE_DROITE, -1.3 * (1 - legs)]]);
         if (a.tarse) rotate(a.tarse, [[AXE_DROITE, -1.05 * (1 - legs)]]);
       }
-      // Petit mouvement de tête quand l'oiseau sautille.
-      if (tete) rotate(tete, [[AXE_DROITE, perched ? Math.sin(now / 900) * 0.06 : 0]]);
+      // Tête : posé, le regard saute d'un point à l'autre (petits coups de tête vifs) ; en vol, droite.
+      const resting = perched || s.mode === 'walk';
+      lookIn -= dt;
+      if (lookIn <= 0) {
+        lookIn = 0.6 + Math.random() * 1.8;
+        lookYaw = resting ? (Math.random() - 0.5) * 1.1 : 0;
+        lookPitch = resting ? (Math.random() - 0.5) * 0.35 : 0;
+      }
+      const kh = 1 - Math.exp(-dt * (resting ? 22 : 6));
+      headYaw += ((resting ? lookYaw : 0) - headYaw) * kh;
+      headPitch += ((resting ? lookPitch + Math.sin(t * 1.1) * 0.03 : 0) - headPitch) * kh;
+      if (tete) rotate(tete, [[AXE_HAUT, headYaw], [AXE_DROITE, headPitch]]);
+      // Queue : elle équilibre les virages (contre l'inclinaison) et se relève au freinage et à l'atterrissage.
+      const kq = 1 - Math.exp(-dt * 8);
+      tailRoll += ((s.mode === 'fly' ? -(s.roll ?? 0) * 0.45 : 0) - tailRoll) * kq;
+      tailLift += ((s.mode === 'landing' || s.mode === 'hover' ? 0.35 : resting ? 0.12 : 0) - tailLift) * kq;
+      if (queue) rotate(queue, [[AXE_AVANT, tailRoll], [AXE_DROITE, tailLift]]);
+      // Respiration (posé) : la poitrine se gonfle doucement.
+      const breath = resting ? Math.sin(t * Math.PI * 2 * 0.9) * 0.012 : 0;
+      model.scale.set(1 + breath, 1 + breath * 0.7, 1);
+      // Clignement : l'œil s'aplatit 120 ms toutes les 2 à 5 s.
+      blinkIn -= dt;
+      if (blinkIn <= 0) {
+        blink = 0.12;
+        blinkIn = 2 + Math.random() * 3;
+      }
+      if (blink > 0) blink = Math.max(0, blink - dt);
+      const lid = blink > 0 ? Math.max(0.12, Math.abs(blink / 0.12 - 0.5) * 2) : 1;
+      for (const y of yeux) y.mesh.scale.y = y.sy * lid;
     },
     dispose() {
       for (const d of disposables) d.dispose();

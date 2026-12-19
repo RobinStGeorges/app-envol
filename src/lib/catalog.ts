@@ -89,6 +89,10 @@ export interface DecorSpec {
   night?: boolean;
   /** Carte construite à partir d'un modèle 3D (au lieu d'un décor généré). */
   model?: 'maison';
+  /** Carte dessinée dans le style de la charte graphique (maisonCharte.ts) : toutes qualités, jamais « réaliste ». */
+  charte?: boolean;
+  /** Une ligne de description (écran de choix de la carte). */
+  desc?: string;
 }
 
 export const BIRDS: readonly BirdSpec[] = [
@@ -168,13 +172,13 @@ export const BIRDS: readonly BirdSpec[] = [
 ];
 
 export const DECORS: readonly DecorSpec[] = [
-  { id: 'maison', name: 'La maison', emoji: '🏠', sky: '#a9d6f2', fog: '#d6eaf5', ground: '#6f9150', props: ['#3f7d32', '#5b9b3c', '#4c8a3a'], density: 70, hills: 0, model: 'maison' },
-  { id: 'parc', name: 'Le parc', emoji: '🌳', sky: '#9fd3f5', fog: '#d4eaf5', ground: '#7dbb4f', props: ['#3f7d32', '#5b9b3c', '#4f8f3a'], density: 0, hills: 2, water: '#4f9ab8' },
-  { id: 'foret', name: 'La forêt', emoji: '🌲', sky: '#b5d8e8', fog: '#c7dccf', ground: '#4c7a3a', props: ['#244d2a', '#2f6334', '#3b7a3e'], density: 260, hills: 10 },
-  { id: 'montagne', name: 'La montagne', emoji: '⛰️', sky: '#8ec5f0', fog: '#dbe9f4', ground: '#8a9a6a', props: ['#8f8f8f', '#a7a7a0', '#2f5d34'], density: 120, hills: 60 },
-  { id: 'mer', name: 'Le bord de mer', emoji: '🌊', sky: '#a6dcf7', fog: '#e3f3fb', ground: '#e8d39a', props: ['#c9b27a', '#7aa860', '#b0aaa0'], density: 50, hills: 6, water: '#3b8fc4' },
-  { id: 'canyon', name: 'Le grand canyon', emoji: '🏜️', sky: '#8fc3ec', fog: '#f0d7b0', ground: '#c47a46', props: ['#4d7a3a', '#9a4a2c'], density: 0, hills: 0, water: '#3f9aa8' },
-  { id: 'nuit', name: 'La nuit étoilée', emoji: '🌙', sky: '#121a3a', fog: '#1b2550', ground: '#1f3a2a', props: ['#16301f', '#22402a', '#3a3a52'], density: 150, hills: 8, night: true },
+  { id: 'maison', name: 'La maison', emoji: '🏠', sky: '#a9d6f2', fog: '#d6eaf5', ground: '#6f9150', props: ['#3f7d32', '#5b9b3c', '#4c8a3a'], density: 70, hills: 0, model: 'maison', charte: true, desc: 'Le jardin, la maison et tout le quartier' },
+  { id: 'parc', name: 'Le parc', emoji: '🌳', sky: '#9fd3f5', fog: '#d4eaf5', ground: '#7dbb4f', props: ['#3f7d32', '#5b9b3c', '#4f8f3a'], density: 0, hills: 2, water: '#4f9ab8', desc: 'Pelouses, lac et grands arbres' },
+  { id: 'foret', name: 'La forêt', emoji: '🌲', sky: '#b5d8e8', fog: '#c7dccf', ground: '#4c7a3a', props: ['#244d2a', '#2f6334', '#3b7a3e'], density: 260, hills: 10, desc: 'Sous-bois, clairières et sangliers' },
+  { id: 'montagne', name: 'La montagne', emoji: '⛰️', sky: '#8ec5f0', fog: '#dbe9f4', ground: '#8a9a6a', props: ['#8f8f8f', '#a7a7a0', '#2f5d34'], density: 120, hills: 60, desc: 'Sommets, bouquetins et thermiques' },
+  { id: 'mer', name: 'Le bord de mer', emoji: '🌊', sky: '#a6dcf7', fog: '#e3f3fb', ground: '#e8d39a', props: ['#c9b27a', '#7aa860', '#b0aaa0'], density: 50, hills: 6, water: '#3b8fc4', desc: 'Plage, récifs et crabes à éviter' },
+  { id: 'canyon', name: 'Le grand canyon', emoji: '🏜️', sky: '#8fc3ec', fog: '#f0d7b0', ground: '#c47a46', props: ['#4d7a3a', '#9a4a2c'], density: 0, hills: 0, water: '#3f9aa8', desc: 'Un labyrinthe de roche et son oasis' },
+  { id: 'nuit', name: 'La nuit étoilée', emoji: '🌙', sky: '#121a3a', fog: '#1b2550', ground: '#1f3a2a', props: ['#16301f', '#22402a', '#3a3a52'], density: 150, hills: 8, night: true, desc: 'Les étoiles, les lucioles et la chouette' },
 ];
 
 export const birdById = (id: string): BirdSpec => BIRDS.find((b) => b.id === id) ?? BIRDS[0];

@@ -10,6 +10,7 @@
   import { apercu, gridMove, gridMoveKey } from './gridNav';
   import { loadRecords } from './missions';
   import { unlockedBirds, unlockMission } from './missionList';
+  import Icon from './Icon.svelte';
 
   let {
     settings,
@@ -25,7 +26,7 @@
   const locked = (b: (typeof BIRDS)[number]) => !allUnlocked && !unlocked.has(b.id);
   const lockText = (b: (typeof BIRDS)[number]) => {
     const m = unlockMission(b.id);
-    return m ? `🔒 Mission « ${m.title} » (${decorById(m.decor).name})` : '🔒';
+    return m ? `Mission « ${m.title} » (${decorById(m.decor).name})` : 'À débloquer';
   };
   // svelte-ignore state_referenced_locally
   const nUnlocked = allUnlocked ? BIRDS.length : BIRDS.filter((b) => unlocked.has(b.id)).length;
@@ -41,7 +42,14 @@
     normal: 'Ombres du soleil, végétation détaillée, animaux et personnages soignés.',
     max: 'Graphismes réalistes : ciel, vrais arbres, herbe, eau, lumière PBR. PC avec carte graphique (premier chargement ~5 Mo).',
   };
+  // Cartes au style de la charte (la maison) : mêmes niveaux, dans le même style.
+  const Q_HELP_CHARTE: Record<Quality, string> = {
+    bas: 'Le plus léger : ombres peintes seulement, moins d’herbe autour de toi. Pour économiser la batterie.',
+    normal: 'Ombres du soleil, herbe et fleurs autour de toi, feuillages touffus.',
+    max: 'Encore plus d’herbe et de fleurs, ombres plus fines et image plus nette. Pour le PC.',
+  };
   const decor = $derived(decorById(settings.decor));
+  const qHelp = $derived(decor.charte ? Q_HELP_CHARTE : Q_HELP);
   // svelte-ignore state_referenced_locally
   let cursor = $state(Math.max(0, BIRDS.findIndex((b) => b.id === settings.bird)));
   const cards = $state<HTMLButtonElement[]>([]);
@@ -97,10 +105,10 @@
   });
 </script>
 
-<div class="page">
+<div class="page ev-fondu">
   <div class="topbar">
-    <button class="link-btn" onclick={onback}>← Cartes</button>
-    <span class="chip">{decor.emoji} {decor.name}</span>
+    <button class="link-btn" onclick={onback}><Icon nom="retour" /> Cartes</button>
+    <span class="chip"><Icon nom="carte" /> {decor.name}</span>
   </div>
 
   <div class="title">
@@ -122,7 +130,7 @@
         >
       {/each}
     </div>
-    <span class="fc-muted small">{Q_HELP[quality]}</span>
+    <span class="fc-muted small">{qHelp[quality]}</span>
   </div>
 
   <div class="grid">
@@ -145,9 +153,9 @@
             <span class="swatch"><i style:background={b.colors.back}></i><i style:background={b.colors.belly}></i><i style:background={b.colors.wings}></i></span>
           {/if}
         </span>
-        <span class="name">{b.name}</span>
+        <span class="name">{b.name}{#if settings.bird === b.id}<Icon nom="coche" />{/if}</span>
         <span class="meta fc-muted"
-          >{locked(b)
+          >{#if locked(b)}<Icon nom="verrou" /> {/if}{locked(b)
             ? lockText(b)
             : unavailable(b)
             ? 'il faut une carte avec de l’eau'
@@ -180,12 +188,11 @@
     position: relative;
   }
   .card.locked .preview::after {
-    content: '🔒';
+    content: '';
     position: absolute;
     inset: 0;
-    display: grid;
-    place-items: center;
-    font-size: 2rem;
+    background: center / 2.4rem no-repeat
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff7ea' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='10.5' width='14' height='9.5' rx='2.6'/%3E%3Cpath d='M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5M12 14.2v2.2'/%3E%3C/svg%3E");
   }
   .card.locked:disabled {
     opacity: 0.85;
@@ -197,27 +204,54 @@
   .card {
     display: flex;
     flex-direction: column;
-    padding: 0 0 0.6rem;
+    padding: 0 0 0.7rem;
     font: inherit;
     text-align: left;
     color: var(--fc-text);
-    background: var(--fc-surface);
-    border: 1.5px solid var(--fc-border);
-    border-radius: 16px;
+    background: var(--ev-panneau);
+    border: 2px solid transparent;
+    border-radius: 20px;
     overflow: hidden;
     cursor: pointer;
-    transition: transform 0.12s ease;
+    box-shadow: var(--fc-shadow);
+    transition:
+      transform 0.14s ease,
+      box-shadow 0.14s ease;
   }
   .card:hover,
   .card:focus-visible,
   .card.cursor {
-    border: 2px solid var(--fc-primary);
-    transform: translateY(-2px);
+    border-color: var(--ev-accent);
+    transform: translateY(-3px);
+    box-shadow:
+      0 0 0 3px rgba(255, 182, 72, 0.35),
+      var(--fc-shadow);
     outline: none;
   }
-  .card[aria-current='true'] .name::after {
-    content: ' ✓';
-    color: var(--fc-primary);
+  .card[aria-current='true'] {
+    border-color: rgba(255, 182, 72, 0.6);
+  }
+  /* L'animal choisi est vivant : il plane doucement dans sa vignette. */
+  .card[aria-current='true'] .preview img {
+    animation: plane 3.2s ease-in-out infinite;
+  }
+  @keyframes plane {
+    0%,
+    100% {
+      transform: translateY(0) rotate(-1.5deg);
+    }
+    50% {
+      transform: translateY(-5%) rotate(1.5deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card[aria-current='true'] .preview img {
+      animation: none;
+    }
+  }
+  .name :global(.ev-icone) {
+    color: var(--ev-accent-fort);
+    margin-left: 0.2rem;
   }
   .preview {
     position: relative;
@@ -225,8 +259,8 @@
     place-items: center;
     aspect-ratio: 4 / 3;
     overflow: hidden;
-    /* Fond « ciel » derrière l'oiseau détouré, clair ou sombre selon le thème. */
-    background: radial-gradient(circle at 50% 40%, #eaf4fc 0%, #bcd9ef 100%);
+    /* Fond « ciel » de la charte derrière l'oiseau détouré (horizon clair vers le haut du ciel). */
+    background: radial-gradient(circle at 50% 35%, #fbf3e6 0%, #ddebf2 45%, #9fc3e8 100%);
   }
   :global(:root[data-theme='dark']) .preview {
     background: radial-gradient(circle at 50% 40%, #35506e 0%, #1b2c42 100%);
@@ -257,8 +291,12 @@
     border-radius: 0 9px 9px 0;
   }
   .name {
-    padding: 0.5rem 0.7rem 0;
-    font-weight: 700;
+    display: flex;
+    align-items: center;
+    padding: 0.55rem 0.75rem 0;
+    font-family: var(--ev-titre);
+    font-weight: 600;
+    font-size: 1.05rem;
   }
   .meta {
     padding: 0.1rem 0.7rem 0;
@@ -281,21 +319,27 @@
     display: flex;
     gap: 0.4rem;
   }
+  .q-seg {
+    padding: 0.25rem;
+    border-radius: 999px;
+    background: rgba(74, 78, 134, 0.08);
+  }
   .q-seg button {
     flex: 1;
     min-height: 48px;
     font: inherit;
-    font-weight: 600;
+    font-weight: 700;
     color: var(--fc-text);
-    background: var(--fc-surface);
-    border: 1.5px solid var(--fc-border);
-    border-radius: 12px;
+    background: transparent;
+    border: none;
+    border-radius: 999px;
     cursor: pointer;
+    transition: background 0.15s ease;
   }
   .q-seg button.on {
-    background: var(--fc-primary);
-    color: #fff;
-    border-color: var(--fc-primary);
+    background: var(--ev-accent);
+    color: var(--ev-encre);
+    box-shadow: 0 2px 0 var(--ev-accent-fort);
   }
   .q-seg button:disabled {
     opacity: 0.45;

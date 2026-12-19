@@ -1,4 +1,7 @@
 <script lang="ts">
+  import Icon, { type NomIcone } from './Icon.svelte';
+  // Icônes de la charte pour les rubriques (les emojis de menuPause.ts restent pour les tests et les lecteurs d'écran).
+  const ICONE_ONGLET: Record<string, NomIcone> = { partie: 'maison', missions: 'cible', commandes: 'manette', camera: 'camera', vol: 'aile', son: 'son', image: 'image', monde: 'monde' };
   // Menu pause : un panneau à gauche (la partie reste visible à droite, pour voir l'effet des réglages de
   // caméra), des onglets (Partie, Missions, Commandes, Caméra, Vol, Son, Image, Monde) et un bouton
   // « Reprendre » toujours visible. Accessible au clavier (Tab, flèches dans les onglets, Échap), à la
@@ -209,9 +212,9 @@
     <header class="head">
       <div class="title">
         <h2 id="pause-titre">Pause</h2>
-        <p class="ctx">{decor.emoji} {decor.name} · {bird.name}</p>
+        <p class="ctx">{decor.name} · {bird.name}</p>
       </div>
-      <button class="fc-btn fc-btn-primary resume" bind:this={resumeBtn} onclick={onresume}>▶ Reprendre</button>
+      <button class="fc-btn fc-btn-primary resume" bind:this={resumeBtn} onclick={onresume}><Icon nom="jouer" /> Reprendre</button>
     </header>
 
     <div class="body">
@@ -227,7 +230,7 @@
             bind:this={tabBtns[t.id]}
             onclick={() => selectTab(t.id)}
           >
-            <span class="icon" aria-hidden="true">{t.icon}</span>
+            <span class="icon" aria-hidden="true">{#if ICONE_ONGLET[t.id]}<Icon nom={ICONE_ONGLET[t.id]} />{:else}{t.icon}{/if}</span>
             <span class="label">{t.label}</span>
             {#if t.id === 'missions'}<span class="count" aria-label="{done} réussies sur {missions.length}">{done}/{missions.length}</span>{/if}
           </button>
@@ -235,12 +238,12 @@
       </div>
 
       <div class="content" id="panneau-pause" role="tabpanel" aria-labelledby="onglet-{tab}" tabindex="-1">
-        <h3 class="panel-title">{current.icon} {current.label}</h3>
+        <h3 class="panel-title">{#if ICONE_ONGLET[current.id]}<Icon nom={ICONE_ONGLET[current.id]} />{:else}{current.icon}{/if} {current.label}</h3>
 
         {#if tab === 'partie'}
           {#if missionId && missionTitle}
             <div class="card-mission">
-              <strong>🎯 {missionTitle}</strong>
+              <strong><Icon nom="cible" /> {missionTitle}</strong>
               {#if missionProgress}<span>{missionProgress}</span>{/if}
               <div class="row2">
                 <button class="fc-btn" onclick={() => selectTab('missions')}>Autres missions</button>
@@ -249,23 +252,23 @@
             </div>
           {/if}
           <div class="grid">
-            <button class="fc-btn big" onclick={onrespawn}><span aria-hidden="true">↺</span> Revenir au départ</button>
+            <button class="fc-btn big" onclick={onrespawn}><Icon nom="rejouer" /> Revenir au départ</button>
             {#if missions.length && !missionId}
-              <button class="fc-btn big" onclick={() => selectTab('missions')}><span aria-hidden="true">🎯</span> Missions ({done}/{missions.length})</button>
+              <button class="fc-btn big" onclick={() => selectTab('missions')}><Icon nom="cible" /> Missions ({done}/{missions.length})</button>
             {/if}
-            <button class="fc-btn big" onclick={onchangeanimal}><span aria-hidden="true">🐦</span> Changer d'animal</button>
-            <button class="fc-btn big" onclick={onchangemap}><span aria-hidden="true">🗺️</span> Changer de carte</button>
+            <button class="fc-btn big" onclick={onchangeanimal}><Icon nom="plume" /> Changer d'animal</button>
+            <button class="fc-btn big" onclick={onchangemap}><Icon nom="carte" /> Changer de carte</button>
           </div>
           <div class="quick" role="group" aria-label="Réglages rapides">
             <button class="toggle" aria-pressed={!settings.audio.muted} onclick={() => onaudio({ ...settings.audio, muted: !settings.audio.muted })}>
-              <span aria-hidden="true">{settings.audio.muted ? '🔇' : '🔊'}</span> Son {settings.audio.muted ? 'coupé' : 'activé'}
+              <Icon nom="son" /> Son {settings.audio.muted ? 'coupé' : 'activé'}
             </button>
             {#if coarse}
               <button class="toggle" aria-pressed={settings.vibrate} onclick={() => onpatch({ vibrate: !settings.vibrate })}>
-                <span aria-hidden="true">📳</span> Vibrations {settings.vibrate ? 'oui' : 'non'}
+                <Icon nom="surplace" /> Vibrations {settings.vibrate ? 'oui' : 'non'}
               </button>
             {/if}
-            <button class="toggle" onclick={() => selectTab('commandes')}><span aria-hidden="true">❓</span> Aide des commandes</button>
+            <button class="toggle" onclick={() => selectTab('commandes')}><Icon nom="manette" /> Aide des commandes</button>
           </div>
         {:else if tab === 'missions'}
           {#each missions as m (m.id)}
@@ -278,7 +281,7 @@
               </div>
               <p class="small">{m.goal}</p>
               {#if m.unlocks}
-                <p class="small unlock">{rec?.done ? '🔓 A débloqué' : '🔒 Débloque'} : <strong>{birdById(m.unlocks).name}</strong></p>
+                <p class="small unlock"><Icon nom={rec?.done ? 'deverrou' : 'verrou'} /> {rec?.done ? 'A débloqué' : 'Débloque'} : <strong>{birdById(m.unlocks).name}</strong></p>
               {/if}
               {#if ok}
                 <button class="fc-btn fc-btn-primary" onclick={() => onlaunch(m.id)}>{missionId === m.id ? 'Recommencer' : 'Lancer'}</button>
@@ -362,14 +365,14 @@
     grid-template-rows: auto minmax(0, 1fr) auto;
     background: var(--fc-surface);
     color: var(--fc-text);
-    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.35);
+    box-shadow: 4px 0 30px rgba(44, 49, 80, 0.3);
     padding-left: env(safe-area-inset-left);
     outline: none;
     text-align: left;
   }
   .scrim {
     flex: 1;
-    background: linear-gradient(to right, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.08));
+    background: linear-gradient(to right, rgba(44, 49, 80, 0.38), rgba(44, 49, 80, 0.06));
   }
   .head {
     display: flex;

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Envol · scène test</title>
+    <meta name="claude:search" content="Scène test 3D de la charte graphique du jeu Envol : un coin de jardin avec une maison, des arbres en touffes et une mésange en vol, dans un style peint et lumineux. On change l'heure (aube, jour, couchant, nuit), l'ombrage doux ou net, la qualité téléphone ou PC et la caméra, avec un compteur d'images par seconde. Démo technique façon jeu d'exploration stylisé." />
+    <link rel="icon" href="data:," />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@400;600;700&display=swap" rel="stylesheet" />
+    <style>
+      :root { --creme: #fff7ea; --encre: #2c3150; --ambre: #ffb648; --ombre: #4a4e86; --vignette: #4a4e86; color-scheme: light; }
+      * { box-sizing: border-box; min-width: 0; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #24376b; font: 15px/1.4 Nunito, system-ui, sans-serif; color: var(--encre); -webkit-tap-highlight-color: transparent; }
+      @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+      canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+      .vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 46%, transparent 52%, color-mix(in srgb, var(--vignette) 38%, transparent) 100%); transition: background 1.5s; }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene" aria-label="Jardin en 3D avec une mésange en vol"></canvas>
+    <div class="vignette"></div>
+
+    <style>
+      .haut { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: calc(14px + env(safe-area-inset-left)); right: calc(14px + env(safe-area-inset-right)); display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; pointer-events: none; }
+      .titre { background: color-mix(in srgb, var(--creme) 86%, transparent); border-radius: 16px; padding: 8px 14px 9px; box-shadow: 0 6px 20px rgb(44 49 80 / 0.16); }
+      .titre b { font: 600 22px/1 Fredoka, Nunito, sans-serif; letter-spacing: 0.2px; display: block; }
+      .titre span { font-size: 13px; opacity: 0.75; }
+      #stats { background: rgb(44 49 80 / 0.62); color: var(--creme); border-radius: 999px; padding: 6px 12px; font: 600 13px/1.2 Nunito, sans-serif; white-space: nowrap; }
+      @media (max-width: 560px) { #stats { font-size: 12px; white-space: normal; text-align: right; max-width: 52vw; } }
+    </style>
+    <div class="haut">
+      <div class="titre"><b>Envol</b><span>Scène test de la charte</span></div>
+      <div id="stats">… i/s</div>
+    </div>
+
+    <style>
+      #panneau { position: fixed; right: calc(12px + env(safe-area-inset-right)); top: calc(58px + env(safe-area-inset-top)); width: min(372px, calc(100vw - 24px)); background: color-mix(in srgb, var(--creme) 90%, transparent); border-radius: 20px; padding: 10px 12px 12px; box-shadow: 0 10px 30px rgb(44 49 80 / 0.22); backdrop-filter: blur(6px); }
+      #panneau[data-open='false'] .groupes { display: none; }
+      #replier { all: unset; cursor: pointer; display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 32px; font: 600 15px/1 Fredoka, Nunito, sans-serif; }
+      #replier::after { content: '▾'; font-size: 16px; transition: transform 0.2s; }
+      #panneau[data-open='false'] #replier::after { transform: rotate(180deg); }
+      #replier:focus-visible, .seg button:focus-visible { outline: 3px solid var(--ambre); outline-offset: 2px; }
+      .groupes { display: grid; gap: 8px; margin-top: 6px; }
+      .groupe { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; gap: 8px; }
+      .groupe > span { font-weight: 700; font-size: 13px; opacity: 0.8; }
+      .seg { display: flex; background: rgb(44 49 80 / 0.08); border-radius: 14px; padding: 3px; gap: 3px; }
+      .seg button { flex: 1; min-height: 40px; border: 0; border-radius: 11px; background: transparent; color: var(--encre); font: 700 14px/1 Nunito, sans-serif; cursor: pointer; padding: 0 6px; transition: background 0.2s, box-shadow 0.2s; }
+      .seg button[aria-pressed='true'] { background: var(--ambre); box-shadow: 0 2px 8px rgb(176 110 20 / 0.35); }
+      @media (orientation: portrait) { #panneau { top: auto; right: auto; left: calc(12px + env(safe-area-inset-left)); bottom: calc(12px + env(safe-area-inset-bottom)); width: calc(100vw - 24px); } }
+      @media (max-height: 520px) and (orientation: landscape) { #panneau { top: calc(54px + env(safe-area-inset-top)); width: min(330px, 40vw); padding: 8px 10px 10px; } .groupes { gap: 5px; } .groupe { grid-template-columns: 62px minmax(0, 1fr); } .seg button { min-height: 34px; font-size: 12.5px; } }
+    </style>
+    <div id="panneau" data-open="true">
+      <button id="replier" aria-expanded="true" aria-controls="groupes">Réglages</button>
+      <div class="groupes" id="groupes">
+        <div class="groupe"><span>Heure</span><div class="seg"><button data-k="heure" data-v="aube">Aube</button><button data-k="heure" data-v="jour">Jour</button><button data-k="heure" data-v="couchant">Couchant</button><button data-k="heure" data-v="nuit">Nuit</button></div></div>
+        <div class="groupe"><span>Ombrage</span><div class="seg"><button data-k="ombrage" data-v="doux">Doux</button><button data-k="ombrage" data-v="net">Net</button></div></div>
+        <div class="groupe"><span>Qualité</span><div class="seg"><button data-k="qualite" data-v="telephone">Téléphone</button><button data-k="qualite" data-v="pc">PC</button></div></div>
+        <div class="groupe"><span>Caméra</span><div class="seg"><button data-k="camera" data-v="suivre">Suivre</button><button data-k="camera" data-v="libre">Libre</button></div></div>
+      </div>
+    </div>
+
+    <style>
+      #chargement { position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: linear-gradient(180deg, #5b5fa8 0%, #ff9e6b 100%); color: var(--creme); }
+      #chargement[hidden] { display: none; }
+      #chargement b { font: 600 52px/1.05 Fredoka, Nunito, sans-serif; }
+      #charge-texte { margin-top: 10px; font-size: 16px; font-weight: 600; }
+    </style>
+    <div id="chargement"><b>Envol</b><div id="charge-texte">Préparation…</div></div>
+
+    <script type="module" src="/src/style/main.ts"></script>
+  </body>
+</html>

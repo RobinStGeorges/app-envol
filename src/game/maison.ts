@@ -231,7 +231,7 @@ export function isLawn(c: V3, ny: number): boolean {
 }
 
 /** Repère et retire la végétation de la maquette (maillages à palette), rend la liste des plantes. */
-function replaceVegetation(house: THREE.Object3D, lawn: LawnGrid): Plant[] {
+export function replaceVegetation(house: THREE.Object3D, lawn: LawnGrid): Plant[] {
   house.updateMatrixWorld(true);
   const all: Plant[] = [];
   const meshes: THREE.Mesh[] = [];

@@ -6,6 +6,7 @@
   import { loadSettings, qualityFor, saveSettings, type Settings } from './settings';
   import { isPhone } from './device';
   import Home from './Home.svelte';
+  import Titre from './Titre.svelte';
   import ChoixOiseau from './ChoixOiseau.svelte';
   import { loadRecords } from './missions';
   import { unlockedBirds } from './missionList';
@@ -17,14 +18,14 @@
   // La 3D (Three.js, ~700 Ko) n'est chargée qu'au décollage : l'accueil s'ouvre vite sur téléphone.
   const loadFly = () => import('./Fly.svelte');
 
-  // Lancement d'une partie : #/ (carte) → #/oiseau (oiseau) → #/vol.
-  type Route = 'accueil' | 'oiseau' | 'vol';
+  // Lancement d'une partie : #/ (écran titre) → #/cartes (carte) → #/oiseau (animal) → #/vol.
+  type Route = 'titre' | 'accueil' | 'oiseau' | 'vol';
   const parseHash = (): Route => {
     const r = location.hash.replace(/^#\/?/, '').split('/')[0];
-    return r === 'vol' || r === 'oiseau' ? r : 'accueil';
+    return r === 'vol' || r === 'oiseau' ? r : r === 'cartes' ? 'accueil' : 'titre';
   };
   let route = $state<Route>(parseHash());
-  const go = (r: Route) => (location.hash = r === 'accueil' ? '#/' : `#/${r}`);
+  const go = (r: Route) => (location.hash = r === 'titre' ? '#/' : r === 'accueil' ? '#/cartes' : `#/${r}`);
 
   let settings = $state.raw<Settings>(loadSettings());
   function update(s: Settings) {
@@ -42,7 +43,7 @@
 {#if route === 'vol'}
   {#key `${settings.bird}/${settings.decor}/${settings.graphics}`}
     {#await loadFly()}
-      <p class="center fc-muted loading">Préparation du vol…</p>
+      <p class="center fc-muted loading ev-fondu">Préparation du vol…</p>
     {:then { default: Fly }}
     <Fly
       bird={birdById(playable(settings.bird))}
@@ -66,10 +67,14 @@
     {/await}
   {/key}
 {:else}
-  {#if route === 'oiseau'}
-    <ChoixOiseau {settings} {allUnlocked} onchange={update} onback={() => go('accueil')} onfly={() => go('vol')} />
+  {#if route === 'titre'}
+    <Titre onplay={() => go('accueil')} />
+  {:else if route === 'oiseau'}
+    {#key route}
+      <ChoixOiseau {settings} {allUnlocked} onchange={update} onback={() => go('accueil')} onfly={() => go('vol')} />
+    {/key}
   {:else}
-    <Home {settings} onchange={update} onnext={() => go('oiseau')} />
+    <Home {settings} onchange={update} onnext={() => go('oiseau')} onback={() => go('titre')} />
   {/if}
 {/if}
 

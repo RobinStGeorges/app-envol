@@ -1,23 +1,154 @@
-/* Identité de l'app Envol : bleu ciel. Le reste vient de famille-core/theme.css. */
+/* Identité d'Envol : la charte graphique (palette, polices Fredoka et Nunito, panneaux crème, accent ambre).
+   Le reste (boutons, cartes, champs) vient de famille-core/theme.css, recoloré par les variables ci-dessous. */
+@font-face {
+  font-family: 'Fredoka';
+  font-weight: 500;
+  font-display: swap;
+  src: url('./assets/fonts/fredoka-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Fredoka';
+  font-weight: 600;
+  font-display: swap;
+  src: url('./assets/fonts/fredoka-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Nunito';
+  font-weight: 400;
+  font-display: swap;
+  src: url('./assets/fonts/nunito-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Nunito';
+  font-weight: 600;
+  font-display: swap;
+  src: url('./assets/fonts/nunito-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Nunito';
+  font-weight: 700;
+  font-display: swap;
+  src: url('./assets/fonts/nunito-latin-700-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Nunito';
+  font-weight: 800;
+  font-display: swap;
+  src: url('./assets/fonts/nunito-latin-800-normal.woff2') format('woff2');
+}
+
 :root {
-  --fc-primary: #2f74c0;
-  --fc-primary-text: #ffffff;
-  --ev-soft: #e0edfa;
-  --ev-soft-text: #1c4f86;
+  /* Palette de la charte (style/palette.ts). */
+  --ev-creme: #fff7ea;
+  --ev-encre: #2c3150;
+  --ev-accent: #ffb648;
+  --ev-accent-fort: #f39a1e;
+  --ev-ombre: #4a4e86;
+  --ev-ciel: #6fa9e0;
+  --ev-horizon: #ddebf2;
+  --ev-feuillage: #5e9a5b;
+  --ev-herbe: #a8c66c;
+  --ev-panneau: rgba(255, 247, 234, 0.92);
+  --ev-titre: 'Fredoka', 'Nunito', system-ui, sans-serif;
+  --fc-font: 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --fc-bg: #f3efe6;
+  --fc-surface: #fffaf1;
+  --fc-text: #2c3150;
+  --fc-muted: #6a6d86;
+  --fc-border: #ebe0cc;
+  --fc-primary: #ffb648;
+  --fc-primary-text: #2c3150;
+  --fc-radius: 20px;
+  --fc-shadow: 0 1px 2px rgba(44, 49, 80, 0.06), 0 8px 24px rgba(74, 78, 134, 0.12);
+  --ev-soft: #fff0d6;
+  --ev-soft-text: #7a4d0c;
+  --ev-fond: linear-gradient(180deg, #cfe3f3 0%, #e9eef0 38%, #fbf1e1 100%);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --fc-primary: #7db6f0;
-    --fc-primary-text: #0b2240;
-    --ev-soft: #1b3150;
-    --ev-soft-text: #d3e6fb;
+    --fc-bg: #141a33;
+    --fc-surface: #1e2546;
+    --fc-text: #fff7ea;
+    --fc-muted: #b8b2c6;
+    --fc-border: #2e3660;
+    --fc-primary: #ffb648;
+    --fc-primary-text: #2c3150;
+    --ev-panneau: rgba(30, 37, 70, 0.92);
+    --ev-soft: #3a3352;
+    --ev-soft-text: #ffd9a0;
+    --ev-fond: linear-gradient(180deg, #0f1838 0%, #1b2550 55%, #2a2c55 100%);
   }
 }
 :root[data-theme='dark'] {
-  --fc-primary: #7db6f0;
-  --fc-primary-text: #0b2240;
-  --ev-soft: #1b3150;
-  --ev-soft-text: #d3e6fb;
+  --fc-bg: #141a33;
+  --fc-surface: #1e2546;
+  --fc-text: #fff7ea;
+  --fc-muted: #b8b2c6;
+  --fc-border: #2e3660;
+  --fc-primary: #ffb648;
+  --fc-primary-text: #2c3150;
+  --ev-panneau: rgba(30, 37, 70, 0.92);
+  --ev-soft: #3a3352;
+  --ev-soft-text: #ffd9a0;
+  --ev-fond: linear-gradient(180deg, #0f1838 0%, #1b2550 55%, #2a2c55 100%);
+}
+
+html,
+body {
+  background: var(--ev-fond) fixed, var(--fc-bg);
+  font-family: var(--fc-font);
+}
+h1,
+h2,
+h3 {
+  font-family: var(--ev-titre);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+/* Boutons de la charte : pleins et arrondis, l'action principale en ambre ; repère de sélection bien visible
+   (clavier et manette). */
+.fc-btn {
+  border-radius: 999px;
+  font-weight: 700;
+}
+.fc-btn-primary {
+  box-shadow: 0 3px 0 var(--ev-accent-fort), 0 8px 18px rgba(243, 154, 30, 0.28);
+}
+.fc-btn:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid var(--ev-accent);
+  outline-offset: 3px;
+}
+.fc-card {
+  background: var(--ev-panneau);
+  border-color: transparent;
+  box-shadow: var(--fc-shadow);
+}
+/* Fondu à l'arrivée de chaque écran. */
+@keyframes ev-fondu {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ev-fondu {
+  animation: ev-fondu 0.35s ease both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ev-fondu {
+    animation: none;
+  }
+}
+.ev-icone {
+  width: 1.15em;
+  height: 1.15em;
+  flex: none;
+  vertical-align: -0.2em;
 }
 
 .page {

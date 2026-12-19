@@ -10,12 +10,14 @@
   import { watchPadButtons } from './padMenu';
   import { requestTiltPermission } from './inputHub';
   import { apercu, gridMove, gridMoveKey } from './gridNav';
+  import Icon from './Icon.svelte';
 
   let {
     settings,
     onchange,
     onnext,
-  }: { settings: Settings; onchange: (s: Settings) => void; onnext: () => void } = $props();
+    onback,
+  }: { settings: Settings; onchange: (s: Settings) => void; onnext: () => void; onback?: () => void } = $props();
 
   let padConnected = $state(false);
   let tiltError = $state('');
@@ -43,6 +45,7 @@
 
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' && onback) return onback();
       const i = gridMoveKey(cursor, e.code, DECORS.length);
       if (i !== cursor && (e.target as HTMLElement)?.closest?.('.grid')) {
         e.preventDefault();
@@ -53,6 +56,7 @@
     const stop = watchPadButtons(
       (b) => {
         if (b === XBOX.A || b === XBOX.MENU) choose(cursor);
+        else if (b === XBOX.B) onback?.();
         else moveTo(gridMove(cursor, b, DECORS.length));
       },
       (c) => (padConnected = c),
@@ -65,15 +69,19 @@
   const records = loadRecords();
 </script>
 
-<div class="page">
+<div class="page ev-fondu">
   <div class="topbar">
-    <a class="link-btn" href="/">← Portail</a>
-    {#if padConnected}<span class="chip">🎮 Manette connectée</span>{/if}
+    {#if onback}
+      <button class="link-btn" onclick={onback}><Icon nom="retour" /> Envol</button>
+    {:else}
+      <a class="link-btn" href="/"><Icon nom="retour" /> Portail</a>
+    {/if}
+    {#if padConnected}<span class="chip"><Icon nom="manette" /> Manette connectée</span>{/if}
   </div>
 
   <div class="title">
-    <h1>🕊️ Envol</h1>
-    <p class="fc-muted">Où veux-tu voler ?</p>
+    <h1>Où veux-tu voler ?</h1>
+    <p class="fc-muted">Choisis une carte</p>
   </div>
 
   <div class="grid">
@@ -92,14 +100,16 @@
           {:else}
             <span class="emoji">{d.emoji}</span>
           {/if}
+          {#if d.charte}<span class="neuf">Nouveaux graphismes</span>{/if}
         </span>
-        <span class="name"
-          >{d.name}
+        <span class="name">
+          <span class="nom">{d.name}{#if settings.decor === d.id}<Icon nom="coche" />{/if}</span>
           {#if missionsFor(d.id).length}
             {@const all = missionsFor(d.id)}
-            <span class="badge" aria-label="Missions réussies">🎯 {all.filter((m) => records[m.id]?.done).length}/{all.length}</span>
+            <span class="badge" aria-label="Missions réussies"><Icon nom="cible" /> {all.filter((m) => records[m.id]?.done).length}/{all.length}</span>
           {/if}
         </span>
+        {#if d.desc}<span class="desc">{d.desc}</span>{/if}
       </button>
     {/each}
   </div>
@@ -124,7 +134,7 @@
       <div class="help fc-muted">
         <p><strong>Manette Xbox</strong> : stick gauche pour diriger, A ou gâchette droite pour battre des ailes, bouton Menu pour la pause. Dans les menus : croix pour choisir, A pour valider, B pour revenir.</p>
         <p><strong>Clavier</strong> : flèches ou ZQSD, Espace pour battre des ailes, Échap pour la pause.</p>
-        <p><strong>Téléphone</strong> : glisse le pouce gauche pour diriger, bouton 🪽 à droite pour battre des ailes.</p>
+        <p><strong>Téléphone</strong> : glisse le pouce gauche pour diriger, bouton aile à droite pour battre des ailes.</p>
         <p><strong>Chat</strong> : haut pour marcher, Maj (LB, ou 🏃 sur téléphone) pour courir, Espace (A, ou 🐾) pour sauter. Il monte seul les marches ; pour une table, il faut sauter.</p>
         <p>En vol, menu pause → « Paramètres » : touches du clavier et de la manette, champ de vision et distance de la caméra.</p>
       </div>
@@ -141,27 +151,59 @@
   .card {
     display: flex;
     flex-direction: column;
-    padding: 0;
+    padding: 0 0 0.7rem;
     font: inherit;
     text-align: left;
     color: var(--fc-text);
-    background: var(--fc-surface);
-    border: 1.5px solid var(--fc-border);
-    border-radius: 16px;
+    background: var(--ev-panneau);
+    border: 2px solid transparent;
+    border-radius: 20px;
     overflow: hidden;
     cursor: pointer;
-    transition: transform 0.12s ease;
+    box-shadow: var(--fc-shadow);
+    transition:
+      transform 0.14s ease,
+      box-shadow 0.14s ease;
   }
   .card:hover,
   .card:focus-visible,
   .card.cursor {
-    border: 2px solid var(--fc-primary);
-    transform: translateY(-2px);
+    border-color: var(--ev-accent);
+    transform: translateY(-3px);
+    box-shadow:
+      0 0 0 3px rgba(255, 182, 72, 0.35),
+      var(--fc-shadow);
     outline: none;
   }
-  .card[aria-current='true'] .name::after {
-    content: ' ✓';
-    color: var(--fc-primary);
+  .card[aria-current='true'] {
+    border-color: rgba(255, 182, 72, 0.6);
+  }
+  .nom {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .nom :global(.ev-icone) {
+    color: var(--ev-accent-fort);
+  }
+  .desc {
+    display: block;
+    padding: 0.05rem 0.75rem 0;
+    font-size: 0.85rem;
+    line-height: 1.3;
+    color: var(--fc-muted);
+  }
+  .neuf {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 800;
+    color: var(--ev-encre);
+    background: var(--ev-accent);
+    box-shadow: 0 2px 8px rgba(44, 49, 80, 0.25);
   }
   .preview {
     position: relative;
@@ -181,15 +223,23 @@
     font-size: 2.6rem;
   }
   .badge {
-    float: right;
-    font-weight: 600;
-    font-size: 0.85rem;
-    opacity: 0.8;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    font-weight: 700;
+    font-size: 0.8rem;
+    color: var(--fc-muted);
+    font-family: var(--fc-font);
   }
   .name {
-    display: block;
-    padding: 0.55rem 0.7rem 0.65rem;
-    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.3rem;
+    padding: 0.55rem 0.75rem 0.1rem;
+    font-family: var(--ev-titre);
+    font-weight: 600;
+    font-size: 1.05rem;
   }
   .center {
     text-align: center;

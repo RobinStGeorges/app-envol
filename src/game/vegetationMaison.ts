@@ -24,6 +24,8 @@ export interface Plant {
   color: V3;
   /** Houppier porté par un tronc : pied du tronc (sol) et rayon du tronc. */
   trunk?: { x: number; z: number; y0: number; r: number };
+  /** Arbuste en fleurs (rose, mauve, rouge dans la maquette : rhododendron, camélia, lavande…). */
+  bloom?: boolean;
 }
 
 export interface VegetationInput {
@@ -59,6 +61,12 @@ export function hsv(c: V3): V3 {
 const isLeafGreen = (c: V3) => {
   const [h, s, v] = hsv(c);
   return h >= 35 && h <= 150 && s >= 0.12 && v >= 0.2 && v <= 0.97;
+};
+
+/** Couleur d'un massif en fleurs : rose, mauve, lilas, rouge (pas les bruns : h > 25). Pur. */
+export const isBloom = (c: V3) => {
+  const [h, s, v] = hsv(c);
+  return (h >= 270 || h <= 12) && s >= 0.1 && v >= 0.35;
 };
 
 /**
@@ -133,6 +141,7 @@ export function findVegetation(m: VegetationInput): { plants: Plant[]; drop: Uin
     const r: V3 = [(p.max[0] - p.min[0]) / 2, (p.max[1] - p.min[1]) / 2, (p.max[2] - p.min[2]) / 2];
     if (m.inside?.(c[0], c[2])) continue;
     const green = isLeafGreen(p.color);
+    const bloom = !green && isBloom(p.color);
     const nt = p.tris.length;
     // Ellipsoïde ? Tous les sommets à « distance 1 » du centre dans le repère des demi-axes.
     let ell = nt >= 60 && r[0] > 0.15 && r[1] > 0.15 && r[2] > 0.15;
@@ -147,8 +156,8 @@ export function findVegetation(m: VegetationInput): { plants: Plant[]; drop: Uin
     }
     const horiz = Math.max(r[0], r[2]);
     const thin = Math.min(r[0], r[2]);
-    if (green && ell && Math.max(r[0], r[1], r[2]) > 0.25) {
-      const plant: Plant = { kind: 'houppier', c, r, color: p.color };
+    if ((green || bloom) && ell && Math.max(r[0], r[1], r[2]) > 0.25) {
+      const plant: Plant = { kind: 'houppier', c, r, color: p.color, ...(bloom ? { bloom: true } : {}) };
       crowns.push({ plant, part: p });
       continue;
     }
