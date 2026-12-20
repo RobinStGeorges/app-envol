@@ -1,4 +1,4 @@
-// Robin et Justine modélisés dans Blender (blender/build_humain.py : corps sculpté, texture peinte, 22 os),
+// Robin et Justine : modèles Meshy (image → 3D) squelettés dans Blender (blender/build_meshy.py, 22-23 os),
 // chargés depuis un .glb et animés par poseHumaine.ts (marche, course, attente, sauts, saut chargé).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -7,8 +7,17 @@ import type { BirdSpec } from '../lib/catalog';
 import type { HumanModel } from './humain';
 import { HumanAnimator, type Pose } from './poseHumaine';
 
-/** Pose de repos du modèle Blender : bras écartés de 28°, avant-bras fléchi d'environ 9° vers l'avant. */
+/** Pose de repos par défaut (anciens modèles) : bras écartés de 28°, avant-bras fléchi d'environ 9° vers l'avant.
+ *  Chaque modèle chargé mesure la sienne sur ses os (`restPoseOf`), les modèles Meshy étant en « A » plus ouvert. */
 export const REST_POSE = { armOut: THREE.MathUtils.degToRad(28), elbow: 0.16 };
+
+/** Pose de repos mesurée : écart du bras (angle avec la verticale, de face) et flexion du coude. Pur, testé. */
+export function restPoseOf(shoulder: THREE.Vector3, elbow: THREE.Vector3, wrist: THREE.Vector3) {
+  const a = new THREE.Vector3().subVectors(elbow, shoulder);
+  const f = new THREE.Vector3().subVectors(wrist, elbow);
+  if (a.lengthSq() < 1e-8 || f.lengthSq() < 1e-8) return { ...REST_POSE };
+  return { armOut: Math.atan2(Math.abs(a.x), -a.y), elbow: a.angleTo(f) };
+}
 
 const AX = new THREE.Vector3(1, 0, 0);
 const AY = new THREE.Vector3(0, 1, 0);
@@ -78,6 +87,10 @@ export async function loadGltfHuman(spec: Pick<BirdSpec, 'speed' | 'height' | 'h
   const cou = os('cou');
   const tete = os('tete');
   const cheveux = os('cheveux');
+  const rest = (() => {
+    const b = os('bras.R'), f = os('avantbras.R'), m = os('main.R');
+    return b && f && m ? restPoseOf(worldPos(b), worldPos(f), worldPos(m)) : { ...REST_POSE };
+  })();
   const sides = (['R', 'L'] as const).map((s) => {
     const side = s === 'R' ? 1 : -1;
     const bras = os(`bras.${s}`), avbras = os(`avantbras.${s}`), main = os(`main.${s}`);
@@ -151,10 +164,10 @@ export async function loadGltfHuman(spec: Pick<BirdSpec, 'speed' | 'height' | 'h
       ]);
       rotate(s.bras, [
         [AX, a.upper[0]],
-        [AZ, s.side * (a.upper[2] - REST_POSE.armOut)],
+        [AZ, s.side * (a.upper[2] - rest.armOut)],
         [AY, s.side * a.upper[1]],
       ]);
-      rotate(s.avbras, [[s.elbowAxis, a.elbow - REST_POSE.elbow]]);
+      rotate(s.avbras, [[s.elbowAxis, a.elbow - rest.elbow]]);
       rotate(s.main, [
         [AX, a.hand[0]],
         [AZ, s.side * a.hand[2]],

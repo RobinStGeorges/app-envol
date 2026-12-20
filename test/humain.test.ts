@@ -313,3 +313,25 @@ describe('animation des humains (poseHumaine)', () => {
     }
   });
 });
+
+describe('pose de repos mesurée sur les os (modèles Meshy)', () => {
+  it('retrouve l’écart du bras et la flexion du coude', async () => {
+    const { restPoseOf } = await import('../src/game/gltfHumain');
+    const deg = THREE.MathUtils.degToRad;
+    const sh = new THREE.Vector3(0.2, 1.45, 0);
+    // Bras écarté de 35° de la verticale, avant-bras plié de 10° de plus.
+    const el = sh.clone().add(new THREE.Vector3(Math.sin(deg(35)), -Math.cos(deg(35)), 0).multiplyScalar(0.32));
+    const wr = el.clone().add(new THREE.Vector3(Math.sin(deg(45)), -Math.cos(deg(45)), 0).multiplyScalar(0.26));
+    const r = restPoseOf(sh, el, wr);
+    expect(r.armOut).toBeCloseTo(deg(35), 5);
+    expect(r.elbow).toBeCloseTo(deg(10), 5);
+    // Le bras gauche (x négatif) donne le même écart.
+    const m = (v: THREE.Vector3) => new THREE.Vector3(-v.x, v.y, v.z);
+    expect(restPoseOf(m(sh), m(el), m(wr)).armOut).toBeCloseTo(deg(35), 5);
+  });
+  it('os confondus : pose par défaut', async () => {
+    const { restPoseOf, REST_POSE } = await import('../src/game/gltfHumain');
+    const p = new THREE.Vector3(0, 1, 0);
+    expect(restPoseOf(p, p.clone(), p.clone())).toEqual(REST_POSE);
+  });
+});
