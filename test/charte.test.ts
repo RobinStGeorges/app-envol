@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { ambianceDuCiel, AMBIANCES, harmonise, hsv, nouvelleAmbiance, vive } from '../src/style/palette';
 import { skyAt } from '../src/game/ciel';
 import { casesProches, CASE, graineCase } from '../src/style/herbe';
-import { classify, interieurMaison, MATIERE } from '../src/style/jardin';
+import { classify, dansMaison, interieurMaison, MATIERE } from '../src/style/jardin';
 import { presetCharte } from '../src/game/maisonCharte';
 import { isBloom } from '../src/game/vegetationMaison';
 import { DECORS } from '../src/lib/catalog';
@@ -63,6 +63,16 @@ describe('matières peintes', () => {
     expect(classify('', [80, 130, 70], 0.1, 1.2, 0)).toBe(MATIERE.feuillage);
     expect(classify('', [140, 70, 50], 0.7, 4, 0)).toBe(MATIERE.tuiles);
     expect(classify('Tuiles brunes', [100, 100, 100], 0, 0, 0)).toBe(MATIERE.tuiles);
+  });
+  it('dans la maison : meubles verts peints à plat, seuls les sols sont carrelés', () => {
+    expect(classify('', [92, 131, 121], 0.1, 0.6, 0, true)).toBe(MATIERE.unie); // chaise en velours vert
+    expect(classify('', [92, 131, 121], 0.1, 0.6, 0)).toBe(MATIERE.feuillage); // le même bloc dehors : un massif
+    expect(classify('', [229, 213, 185], 1, 0.76, 0, true)).toBe(MATIERE.unie); // dessus de table
+    expect(classify('', [229, 213, 185], 1, 0.76, 0)).toBe(MATIERE.dalles); // table de jardin, dehors
+    expect(classify('', [216, 212, 204], 1, 0.01, 0, true)).toBe(MATIERE.dalles); // sol clair
+    expect(dansMaison(1.6, 0.8, 6.4)).toBe(true); // séjour
+    expect(dansMaison(-0.33, 1, 3.6)).toBe(false); // grimpante contre le mur ouest
+    expect(dansMaison(3, 1, -2)).toBe(false); // terrasse
   });
   it('intérieur de la maison : loin des murs, sous l’étage', () => {
     expect(interieurMaison(3, 1, 4)).toBe(true);

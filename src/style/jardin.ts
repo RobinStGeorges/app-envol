@@ -103,9 +103,10 @@ export const MATIERE = { unie: 0, tuiles: 1, crepi: 2, bois: 3, dalles: 4, pelou
 
 /**
  * Matière d'un sommet de la maquette, d'après le nom de sa matière, sa couleur d'origine (sRGB 0..255),
- * l'inclinaison de la face et sa hauteur. Pur.
+ * l'inclinaison de la face et sa hauteur. `inside` : sommet dans la maison (voir `dansMaison`) ; les meubles
+ * verts n'y deviennent ni pelouse ni feuillage, et seuls les sols y sont carrelés (pas un dessus de table). Pur.
  */
-export function classify(name: string, c: RGB, ny: number, y: number, ground = 0): number {
+export function classify(name: string, c: RGB, ny: number, y: number, ground = 0, inside = false): number {
   const n = name.toLowerCase();
   if (n.includes('tuile')) return MATIERE.tuiles;
   if (n.includes('crepi')) return MATIERE.crepi;
@@ -115,12 +116,12 @@ export function classify(name: string, c: RGB, ny: number, y: number, ground = 0
   const flatUp = ny > 0.9, sloped = ny > 0.3 && ny <= 0.97, upright = Math.abs(ny) < 0.3;
   const green = h >= 55 && h <= 165 && s > 0.12;
   // Vert à plat près du sol : pelouse ; vert ailleurs (massif, haie modelée en bloc) : feuillage peint.
-  if (green && flatUp && y - ground < 0.45) return MATIERE.pelouse;
-  if (green && s > 0.2 && v < 0.8) return MATIERE.feuillage;
+  if (!inside && green && flatUp && y - ground < 0.45) return MATIERE.pelouse;
+  if (!inside && green && s > 0.2 && v < 0.8) return MATIERE.feuillage;
   if (sloped && !flatUp && y > 1.2 && (h < 40 || h > 330 || (s < 0.18 && v < 0.55))) return MATIERE.tuiles;
   if (h >= 15 && h < 50 && s > 0.28 && v < 0.75) return MATIERE.bois;
   if (upright && v > 0.55 && s < 0.3) return MATIERE.crepi;
-  if (flatUp && s < 0.22 && y < 1.2) return MATIERE.dalles;
+  if (flatUp && s < 0.22 && (inside ? y - ground < 0.15 : y < 1.2)) return MATIERE.dalles;
   return MATIERE.unie;
 }
 
@@ -155,7 +156,7 @@ function bake(mesh: THREE.Mesh, m: THREE.MeshStandardMaterial, groundAt: (x: num
       c = flat ?? [200, 200, 200];
     }
     gnd[i] = groundAt(pos[i * 3], pos[i * 3 + 2]);
-    mat[i] = classify(m.name, src, nor[i * 3 + 1], pos[i * 3 + 1], gnd[i]);
+    mat[i] = classify(m.name, src, nor[i * 3 + 1], pos[i * 3 + 1], gnd[i], dansMaison(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]));
     col[i * 3] = toLin(c[0] / 255);
     col[i * 3 + 1] = toLin(c[1] / 255);
     col[i * 3 + 2] = toLin(c[2] / 255);
@@ -290,6 +291,10 @@ export const interieurMaison = (x: number, y: number, z: number) =>
 
 /** Emprise de la maison (sol percé : sous-sol de la maquette visible). */
 export const MAISON = { x0: -0.3, x1: 7.5, z0: -0.3, z1: 9.7 };
+
+/** Dans la maison (murs, meubles, du sous-sol au grenier), hors façades et plantes grimpantes collées aux murs. Pur. */
+export const dansMaison = (x: number, y: number, z: number) =>
+  y > -2.4 && y < 5.4 && x > MAISON.x0 + 0.1 && x < MAISON.x1 - 0.1 && z > MAISON.z0 + 0.1 && z < MAISON.z1 - 0.1;
 
 /** Sol « visuel » de la maquette : 0 dans la maison (pied des murs), le relief du quartier autour. */
 export const solVisuel = (x: number, z: number) => (x > MAISON.x0 && x < MAISON.x1 && z > MAISON.z0 && z < MAISON.z1 ? 0 : quartierGround(x, z));

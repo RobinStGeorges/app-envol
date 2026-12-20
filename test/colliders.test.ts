@@ -126,4 +126,16 @@ describe('carte de la maison', () => {
   it('on peut voler dans le séjour', () => {
     expect(house.blocked({ x: 1.6, y: 1.8, z: 4.2 }, 0.05)).toBe(false);
   });
+  it('RDC recalé sur les vidéos : grande table, limon de l’escalier, passages du séjour ouverts', () => {
+    expect(house.blocked({ x: 1.6, y: 0.74, z: 6.4 }, 0.02)).toBe(true); // plateau de la table
+    expect(house.blocked({ x: 1.6, y: 1.3, z: 6.4 }, 0.05)).toBe(false); // au-dessus de la table
+    for (let y = 0.4; y <= 1.8; y += 0.2) {
+      expect(house.blocked({ x: 3.29, y, z: 7.15 }, 0.05)).toBe(false); // passage sud (vers le hall)
+      expect(house.blocked({ x: 3.29, y, z: 2.45 }, 0.05)).toBe(false); // passage nord (vers le palier)
+    }
+    // Côté couloir, le limon et les balustres séparent le couloir de l'escalier.
+    let rail = false;
+    for (let x = 3.95; x <= 4.3; x += 0.01) if (house.blocked({ x, y: 1.5, z: 4.5 }, 0.02)) rail = true;
+    expect(rail).toBe(true);
+  });
 });

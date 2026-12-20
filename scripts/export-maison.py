@@ -5,8 +5,12 @@
 #   2. npm i three@0.128.0 --prefix /tmp/three128        (version utilisée par la maquette)
 #   3. pip install playwright && playwright install chromium
 #   4. python scripts/export-maison.py maquette.html /tmp/three128/node_modules/three public/cartes
-#   5. npx @gltf-transform/cli optimize public/cartes/maison.glb public/cartes/maison.glb \
-#        --compress meshopt --texture-compress webp --texture-size 512 --simplify false
+#   5. Textures en WebP d'abord, puis optimisation sans recompresser les textures : la palette de couleurs
+#      créée par `optimize` (PaletteBaseColor, 2048 × 4) doit rester en PNG et à sa taille, sinon les couleurs
+#      voisines se mélangent dans le jeu (marches d'escalier vertes, dessus de meubles délavés).
+#      npx @gltf-transform/cli webp public/cartes/maison.glb /tmp/maison-webp.glb
+#      npx @gltf-transform/cli optimize /tmp/maison-webp.glb public/cartes/maison.glb \
+#        --compress meshopt --texture-compress false --texture-size 2048 --simplify false
 import asyncio, base64, json, sys
 from playwright.async_api import async_playwright
 SRC, T, OUT = sys.argv[1], sys.argv[2].rstrip('/') + '/', sys.argv[3]
