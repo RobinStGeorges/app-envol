@@ -44,7 +44,7 @@ async function start() {
 
   const sun = new THREE.DirectionalLight('#ffffff', 2.5);
   const target = new THREE.Object3D();
-  target.position.set(4.5, -0.8, -11);
+  target.position.set(4.5, -1.25, -11);
   sun.target = target;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 140 });

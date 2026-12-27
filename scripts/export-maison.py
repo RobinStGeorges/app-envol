@@ -119,6 +119,26 @@ async () => {
     if (Math.abs(q.w) < 0.99999) e.push(r(q.x), r(q.y), r(q.z), r(q.w));
     out.push(e);
   });
+  // Objets instanciés à couleurs variées (branches du grand conifère) : GLTFExporter r128 n'en garde qu'un seul.
+  // On les fusionne par teinte (4 nuances), une matière unie chacune : la palette d'`optimize` les reprend.
+  const inst = []; scene.traverse(o => { if (o.isInstancedMesh) inst.push(o); });
+  for (const o of inst) {
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, P = g.attributes.position, N = g.attributes.normal;
+    const groups = new Map(), M4 = new THREE.Matrix4(), c = new THREE.Color(), p = new THREE.Vector3(), nm = new THREE.Matrix3();
+    for (let i = 0; i < o.count; i++) {
+      c.copy(o.material.color); if (o.instanceColor) c.multiply(new THREE.Color().fromArray(o.instanceColor.array, i * 3));
+      const hsl = c.getHSL({}), key = (hsl.h < 0.17 ? 'b' : 'v') + Math.min(2, Math.floor(hsl.l * 16));
+      let e = groups.get(key); if (!e) groups.set(key, e = { c: c.clone(), pos: [], nor: [] });
+      o.getMatrixAt(i, M4); nm.getNormalMatrix(M4);
+      for (let k = 0; k < P.count; k++) { p.fromBufferAttribute(P, k).applyMatrix4(M4); e.pos.push(p.x, p.y, p.z); p.fromBufferAttribute(N, k).applyMatrix3(nm).normalize(); e.nor.push(p.x, p.y, p.z); }
+    }
+    for (const e of groups.values()) {
+      const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(e.pos, 3)); b.setAttribute('normal', new THREE.Float32BufferAttribute(e.nor, 3));
+      b.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(e.pos.length / 3 * 2).fill(0), 2));
+      const me = new THREE.Mesh(b, new THREE.MeshStandardMaterial({ color: e.c, roughness: 0.95 })); me.applyMatrix4(o.matrix); o.parent.add(me);
+    }
+    o.visible = false;
+  }
   // Export glTF binaire (sans lumières ni étiquettes).
   const lights = []; scene.traverse(o => { if (o.isLight || o.isSprite) lights.push(o); });
   lights.forEach(l => l.visible = false);

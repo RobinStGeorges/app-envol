@@ -69,16 +69,20 @@ describe('carte de la maison', () => {
     expect(DECORS.find((d) => d.id === 'maison')?.model).toBe('maison');
   });
   it('profil du terrain repris de la maquette', () => {
-    expect(maisonGround(5, -15)).toBeCloseTo(-0.8); // jardin du fond, plus bas que la terrasse
-    expect(maisonGround(3, -1)).toBe(0); // terrasse au niveau du RDC
-    expect(maisonGround(-1, 4)).toBeCloseTo(-0.8 - (1.2 * 4.22) / 8.72); // côté de la maison, en pente
-    expect(maisonGround(3, 12)).toBe(-2); // jardin de devant / rue
+    expect(maisonGround(5, -15)).toBeCloseTo(-1.25); // jardin du fond, plus bas que la terrasse
+    expect(maisonGround(3, -1)).toBe(-0.25); // terrasse, une marche sous le RDC
+    expect(maisonGround(5, -3.4)).toBeGreaterThan(-0.7); // talus au pied de la terrasse
+    expect(maisonGround(1.45, -3.4)).toBeLessThan(-1.2); // dégagé devant l'escalier
+    expect(maisonGround(-1, 4)).toBeCloseTo(-0.69 - (1.31 * 7.15) / 11.65); // côté ouest, en pente
+    expect(maisonGround(9, 4)).toBeGreaterThan(maisonGround(-1, 4)); // côté est plus haut
+    expect(maisonGround(3, 12)).toBe(-2); // jardin de devant, allée du garage
+    expect(quartierGround(5, 18.5)).toBe(-2); // trottoir, derrière la clôture
     expect(maisonGround(3, 4)).toBe(-2.2); // sous la maison : sol du sous-sol
     expect(quartierGround(-10, 5)).toBe(0); // jardin voisin, devant
-    expect(quartierGround(-10, -20)).toBeCloseTo(-0.8); // jardin voisin, au fond
+    expect(quartierGround(-10, -20)).toBeCloseTo(-1.25); // jardin voisin, au fond
     expect(quartierGround(5, 30)).toBe(-2); // de l'autre côté de la rue
     expect(quartierGround(5, -15)).toBe(maisonGround(5, -15)); // chez Robin : relief de la maquette
-    expect(heightAt(5, -15, { id: 'maison', hills: 0 })).toBeCloseTo(-0.8);
+    expect(heightAt(5, -15, { id: 'maison', hills: 0 })).toBeCloseTo(-1.25);
   });
   const house = buildColliders(raw as number[][]);
   it('le fichier de collisions exporté est complet', () => {

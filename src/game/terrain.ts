@@ -25,35 +25,45 @@ export function seedOf(id: string): number {
   return h >>> 0;
 }
 
+/** Niveaux de la maquette (m) : jardin du fond, terrasse, rue ; `clotureRue` : bord sud du terrain (z). */
+export const NIVEAUX = { fond: -1.25, terrasse: -0.25, rue: -2, clotureRue: 18.2 } as const;
+
+const lisse = (a: number, b: number, v: number) => {
+  const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
 /**
- * Sol de la carte « maison », repris de la maquette (mètres, X vers l'est, Z vers le sud,
- * origine au coin nord-ouest du séjour) : jardin du fond surélevé de 0,8 m, terrasse au niveau du RDC,
- * jardin de devant et rue 2 m plus bas. Sous la maison : le sol du sous-sol (-2,2 m) ; les planchers
- * des étages sont des boîtes de collision.
+ * Sol de la carte « maison », recopié de la maquette (sa fonction `gy` ; mètres, X vers l'est, Z vers le
+ * sud, origine au coin nord-ouest du séjour) : jardin du fond à -1,25 m qui remonte en talus vers la
+ * terrasse (-0,25 m), pente sur les côtés de la maison, jardin de devant et rue 2 m sous le RDC. Sous la
+ * maison : le sol du sous-sol (-2,2 m) ; les planchers des étages sont des boîtes de collision.
  */
 export function maisonGround(x: number, z: number): number {
   if (x > -0.3 && x < 7.5 && z > -0.3 && z < 9.7) return -2.2;
-  // Jardin du fond 80 cm sous la terrasse (mur de soutènement, escalier de 6 marches face à la baie du séjour).
-  if (z < -3.15) return -0.8;
-  // Terrasse au niveau du RDC, seulement devant la façade nord ; à côté, le sol reste au niveau du jardin.
-  if (z < -0.22) return x > -1 && x < 7.42 ? 0 : -0.8;
-  // Côtés de la maison : pente régulière du niveau du jardin (-0,8) à celui de la rue (-2).
-  if (z < 8.5) return -0.8 + (-1.2 * (z + 0.22)) / 8.72;
-  return -2;
+  const { fond, terrasse, rue } = NIVEAUX;
+  // Jardin du fond, puis talus au pied de la terrasse (dégagé devant l'escalier de 6 marches).
+  if (z < -3.15) return fond + 0.7 * lisse(-7.5, -3.3, z) * (x > 1.5 ? lisse(2, 3.2, x) : 0.8 * lisse(1, -0.4, x));
+  // Terrasse, seulement devant la façade nord.
+  if (z < -0.22 && x > -1 && x < 7.42) return terrasse;
+  // Côtés et devant : le côté est descend doucement, le côté ouest rejoint le niveau de la rue au garage.
+  const est = z < 9.64 ? -0.55 - (0.6 * (z + 3.15)) / 12.79 : -1.15 - (0.4 * (z - 9.64)) / 8.56;
+  const ouest = z < 8.5 ? -0.69 + ((rue + 0.69) * (z + 3.15)) / 11.65 : rue;
+  return ouest + (est - ouest) * lisse(3.2, z > 13.6 ? 5.6 : 4.7, x);
 }
 
 /**
  * Sol du quartier autour du terrain, recopié de la maquette (groupe VOISINS) :
- * côté rue (z > 14,2) au niveau de la rue (-2) ; jardins voisins au niveau de leur RDC (0) à l'avant,
- * au niveau des jardins du fond (-0,8) à l'arrière ; champ autour à -2,1.
+ * côté rue (z > 18,2) au niveau de la rue (-2) ; jardins voisins au niveau de leur RDC (0) à l'avant,
+ * au niveau des jardins du fond (-1,25) à l'arrière ; champ autour à -2,1.
  */
 export function quartierGround(x: number, z: number): number {
-  if (x > -2 && x < 12.1 && z > -29.55 && z < 14.2) return maisonGround(x, z);
+  if (x > -2 && x < 12.1 && z > -29.55 && z < NIVEAUX.clotureRue) return maisonGround(x, z);
   if (x < -60 || x > 60 || z < -62 || z > 66) return -2.1;
-  if (z >= 14.2) return -2;
+  if (z >= NIVEAUX.clotureRue) return NIVEAUX.rue;
   const voisin = x > -16 && x < 24; // lots juste à côté : marche au même endroit que chez Robin
   if (z >= (voisin ? -3.15 : -9.5)) return voisin ? 0 : -0.03;
-  return -0.8;
+  return NIVEAUX.fond;
 }
 
 /** Bruit de valeur 2D (0..1), lisse et reproductible. */

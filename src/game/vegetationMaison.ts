@@ -89,6 +89,12 @@ export const isBloom = (c: V3) => {
   return (h >= 270 || h <= 12) && s >= 0.1 && v >= 0.35;
 };
 
+/** Feuillage coloré d'un houppier (érable du Japon brun orangé, céanothe bleu) : grandes boules seulement. Pur. */
+export const isColoredCrown = (c: V3) => {
+  const [h, s, v] = hsv(c);
+  return v >= 0.3 && ((h > 12 && h < 35 && s >= 0.3) || (h >= 200 && h < 270 && s >= 0.3));
+};
+
 /**
  * Repère la végétation dans un maillage de la maquette (pur). Les pièces sont les composantes connexes du
  * maillage (sommets soudés par position) : une sphère, un cylindre ou une boîte de la maquette chacune.
@@ -176,17 +182,36 @@ export function findVegetation(m: VegetationInput): { plants: Plant[]; drop: Uin
     }
     const horiz = Math.max(r[0], r[2]);
     const thin = Math.min(r[0], r[2]);
-    if ((green || bloom) && ell && Math.max(r[0], r[1], r[2]) > 0.25) {
-      const plant: Plant = { kind: 'houppier', c, r, color: p.color, ...(bloom ? { bloom: true } : {}) };
+    const colored = !green && !bloom && horiz > 0.45 && isColoredCrown(p.color);
+    if ((green || bloom || colored) && ell && Math.max(r[0], r[1], r[2]) > 0.25) {
+      const plant: Plant = { kind: 'houppier', c, r, color: p.color, ...(bloom || colored ? { bloom: true } : {}) };
       crowns.push({ plant, part: p });
       continue;
+    }
+    // Cône vert (thuya) : trois houppiers empilés, de plus en plus étroits.
+    if (green && nt >= 24 && horiz > 0.5 && r[1] > 0.5) {
+      let cone = true;
+      for (const i of p.verts) {
+        const y = P[i * 3 + 1];
+        const d = Math.hypot((P[i * 3] - c[0]) / r[0], (P[i * 3 + 2] - c[2]) / r[2]);
+        if (!(y < p.min[1] + 0.03) && !(y > p.max[1] - 0.03 && d < 0.1)) {
+          cone = false;
+          break;
+        }
+      }
+      if (cone) {
+        for (const [t, k, q] of [[0.2, 0.92, 0.3], [0.5, 0.62, 0.27], [0.8, 0.34, 0.24]])
+          plants.push({ kind: 'houppier', c: [c[0], p.min[1] + 2 * r[1] * t, c[2]], r: [r[0] * k, 2 * r[1] * q, r[2] * k], color: p.color });
+        for (const t of p.tris) drop[t] = 1;
+        continue;
+      }
     }
     if (green && nt === 12 && r[1] > 0.35 && r[1] < 1.6) {
       // Boîte verte haute : haie (étroite et longue) ; plaque très fine plaquée sur un mur : plante grimpante.
       if (thin < 0.08 && r[1] > 0.6 && horiz > 0.3) {
         plants.push({ kind: 'grimpante', c, r, color: p.color });
         for (const t of p.tris) drop[t] = 1;
-      } else if (thin < 0.45 && horiz > 0.9) {
+      } else if (thin < 0.55 && horiz > 0.4) {
         plants.push({ kind: 'haie', c, r, color: p.color });
         for (const t of p.tris) drop[t] = 1;
       }

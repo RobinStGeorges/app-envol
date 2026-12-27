@@ -606,10 +606,10 @@ const CREATORS: Pick<MissionDef, 'id' | 'create'>[] = [
       'Les 5 nids cachés',
       'Nids',
       () => [
-        [6.75, 9.45, 5.6], // sur la cheminée
-        [7.375, 4.0, 0.51], // sous l'avant-toit, côté jardin
+        [7.05, 8.51, 5.75], // sur la cheminée
+        [7.375, 4.1, 0.51], // sous l'avant-toit, côté jardin
         [1.6, 5.22, 4.2], // dans le grenier
-        [12.98, 3.32, -49.3], // sur la clôture au fond du jardin
+        [12.98, 2.87, -49.3], // sur la clôture au fond du jardin
         [-14.7, 10.26, -5.85], // sur la cheminée du voisin
       ],
       1.3,
