@@ -841,7 +841,7 @@ const CREATORS: Pick<MissionDef, 'id' | 'create'>[] = [
       kind: 'brindille',
       label: 'Brindilles',
       count: 5,
-      site: () => [7.375, 4.0, 0.51], // sous l'avant-toit, côté jardin
+      site: () => [7.375, 4.1, 0.51], // sous l'avant-toit, côté jardin
       radius: 1.3,
       from: () => ({ x: 6.2, z: -18, r0: 0, r1: 13 }),
       marker: (track) => {

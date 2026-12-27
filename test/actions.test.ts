@@ -143,7 +143,7 @@ describe('nouvelles missions, de bout en bout', () => {
     for (const [id, k] of Object.entries(kinds)) for (const b of BIRDS) if (canPlay(MISSION_INFO.find((m) => m.id === id)!, b)) expect(canCarry(b, k), `${id} ${b.id}`).toBe(true);
   });
   it.each([
-    ['maison-nid', 'mesange', 'brindille', 5, [7.375, 4, 0.51]],
+    ['maison-nid', 'mesange', 'brindille', 5, [7.375, 4.1, 0.51]],
     ['parc-provisions', 'pie', 'noix', 4, null],
   ] as const)('%s : une par une', (id, b, kind, n, site) => {
     const place = id.startsWith('parc') ? { groundAt: parcHeight, placements: parcPlacements() } : {};
