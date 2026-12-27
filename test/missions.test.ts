@@ -125,10 +125,10 @@ describe('missions : de bout en bout', () => {
     const def = MISSIONS.find((m) => m.id === 'maison-nids')!;
     const t = def.create(fakeWorld('maison', () => 0), control());
     const spots: [number, number, number][] = [
-      [6.75, 9.45, 5.6],
-      [7.375, 4.0, 0.51],
+      [7.05, 8.51, 5.75],
+      [7.375, 4.1, 0.51],
       [1.6, 5.22, 4.2],
-      [12.98, 3.32, -49.3],
+      [12.98, 2.87, -49.3],
       [-14.7, 10.26, -5.85],
     ];
     let s = initialState(0);

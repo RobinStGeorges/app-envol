@@ -84,6 +84,15 @@ describe('végétation de la maison', () => {
     expect(removed).toBe(352 + 28 + 12);
   });
 
+  it('cône vert (thuya) : houppiers empilés ; boule brun orangé : érable en couleur', () => {
+    const cone = new THREE.ConeGeometry(1.1, 2.2, 16).translate(4, 3, 17);
+    const maple = new THREE.SphereGeometry(1.5, 16, 12).translate(-3, 3.2, -10);
+    const { plants } = findVegetation(scene([{ geo: cone, color: green }, { geo: maple, color: [0x9a, 0x5a, 0x3a] }]));
+    expect(plants).toHaveLength(4);
+    expect(plants.filter((p) => p.bloom)).toHaveLength(1);
+    expect(Math.max(...plants.filter((p) => !p.bloom).map((p) => p.c[1] + p.r[1]))).toBeCloseTo(4.17, 1);
+  });
+
   it('dessin : feuillage et troncs en 2 dessins, au vent', () => {
     const { plants } = findVegetation(scene([{ geo: crown(), color: green }, { geo: trunk(), color: bark }, { geo: hedge(), color: green }]));
     const g = buildVegetation(plants, { quality: 'normal', track: (x) => x });
