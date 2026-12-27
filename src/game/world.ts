@@ -191,6 +191,7 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
   // Relief : un disque de terrain, en facettes (flatShading) pour le style low-poly.
   let herds: WorldInfo['herds'];
   const canyon = d.id === 'canyon';
+  const lite = !opts.props && !!opts.mobile; // réaliste sur téléphone : maillage plus léger
   // Canyon : couloirs de 20 m et falaises en gradins, il faut un maillage fin (≈ 2,6 m, 3,5 m sur téléphone).
   const size = canyon ? 720 : WORLD_RADIUS * 2.6;
   const seg = canyon
@@ -198,20 +199,28 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
       ? opts.mobile
         ? 210
         : 280
-      : 300
+      : lite
+        ? 220
+        : 300
     : d.id === 'parc'
       ? opts.props
         ? opts.mobile
           ? 170
           : 220
-        : 240 // allées et berges du lac : maillage plus fin
+        : lite
+          ? 150
+          : 240 // allées et berges du lac : maillage plus fin
       : opts.props
       ? d.id === 'montagne'
         ? 128
         : 96
       : d.id === 'montagne'
-        ? 320
-        : 192; // plus fin en mode réaliste (lissé), et pour les reliefs de montagne
+        ? lite
+          ? 200
+          : 320
+        : lite
+          ? 130
+          : 192; // plus fin en mode réaliste (lissé), et pour les reliefs de montagne
   const geo = track(new THREE.PlaneGeometry(size, size, seg, seg));
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -303,6 +312,7 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
     ceiling: canyon ? CANYON.ceiling : CEILING,
     herds,
     colliders: null,
+    maxPixelRatio: lite ? 1.5 : undefined,
     placements,
     ground: [ground],
     water,

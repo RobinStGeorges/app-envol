@@ -85,8 +85,8 @@ const WOODS: Record<string, Wood> = {
   nuit: { step: 8, cover: 0.46, h: [11, 20], conifer: 0.5, ok: (x, _y, z) => Math.hypot(x, z) > 40 },
 };
 
-/** Bois de la carte (jusqu'à `r0`) puis forêts lointaines, de plus en plus espacées. */
-export function fillTrees(d: Pick<DecorSpec, 'id' | 'hills'>, r0 = 430, r1 = 1500): Plant[] {
+/** Bois de la carte (jusqu'à `r0`) puis forêts lointaines (jusqu'à `r1`) ; `spread` écarte les arbres (téléphone). */
+export function fillTrees(d: Pick<DecorSpec, 'id' | 'hills'>, r0 = 430, r1 = 1500, spread = 1): Plant[] {
   const w = WOODS[d.id];
   if (!w) return [];
   const rnd = mulberry32(seedOf(d.id) ^ 0xb015);
@@ -110,8 +110,8 @@ export function fillTrees(d: Pick<DecorSpec, 'id' | 'hills'>, r0 = 430, r1 = 150
         out.push({ kind: k < w.conifer ? 'conifer' : 'leafy', x, y, z, h: (w.h[0] + (w.h[1] - w.h[0]) * hh) * edge * scale, rot, tint });
       }
   };
-  add(0, r0, w.step, 1);
-  add(r0, r1, Math.max(17, w.step * 2.2), 1.25);
+  add(0, r0, w.step * spread, 1);
+  add(r0, r1, Math.max(17, w.step * 2.2) * spread, 1.25);
   return out;
 }
 

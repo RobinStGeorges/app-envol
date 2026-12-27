@@ -66,7 +66,7 @@ export interface GroundTextures {
 }
 
 /** Matériau du sol. `size` : côté de la carte (m), pour la carte des allées. */
-export function groundMaterial(look: GroundLook, tex: GroundTextures, size: number): THREE.MeshStandardMaterial {
+export function groundMaterial(look: GroundLook, tex: GroundTextures, size: number, lite = false): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, metalness: 0, vertexColors: !!look.desert });
   const base = new THREE.Color(look.grass.base);
   const tip = new THREE.Color(look.grass.tip);
@@ -86,6 +86,7 @@ export function groundMaterial(look: GroundLook, tex: GroundTextures, size: numb
       uCote: { value: size },
     });
     if (look.desert) sh.defines = { ...sh.defines, SOL_DESERT: '' };
+    if (lite) sh.defines = { ...sh.defines, SOL_LEGER: '' };
     if (look.paths) sh.defines = { ...sh.defines, SOL_ALLEES: '' };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNorm;')
@@ -127,7 +128,12 @@ export function groundMaterial(look: GroundLook, tex: GroundTextures, size: numb
 
         // Prairie
         vec3 col = herbeCouleur(tBruit, wp, uOmbre, uSoleil, uSec) * mix(brin, 1.0, 0.45) * (0.82 + 0.36 * b3.a);
-        vec3 pSol = penteTrois(vWPos / 2.9, vec3(0.0, 1.0, 0.0), 0.5, 0.9) + penteTrois(vWPos / 13.0, vec3(0.0, 1.0, 0.0), 0.7, 0.0);
+        vec4 pS = texture2D(tPente, wp / 2.9) - 0.5;
+        vec3 pSol = vec3(pS.x * 0.5 + pS.z * 0.9, 0.0, pS.y * 0.5 + pS.w * 0.9);
+        #ifndef SOL_LEGER
+        pS = texture2D(tPente, wp / 13.0) - 0.5;
+        pSol += vec3(pS.x, 0.0, pS.y) * 0.7;
+        #endif
         solPente = pSol;
         solRugueux = 0.95;
         // Terre nue par plaques, litière du sous-bois
@@ -141,14 +147,24 @@ export function groundMaterial(look: GroundLook, tex: GroundTextures, size: numb
         // Roche : gros blocs, fissures sombres, lichens
         vec3 w3 = pow(abs(wn), vec3(4.0)); w3 /= w3.x + w3.y + w3.z;
         vec4 r1 = trois(vWPos * vec3(1.0, 1.6, 1.0) / 34.0, w3);
+        #ifdef SOL_LEGER
+        // Téléphone : un seul autre bruit de roche, dont chaque canal sert à une échelle.
+        vec4 r2 = trois(vWPos * vec3(1.0, 1.4, 1.0) / 6.0, w3);
+        vec4 r3 = r2;
+        #else
         vec4 r2 = trois(vWPos * vec3(1.0, 1.4, 1.0) / 7.3, w3);
         vec4 r3 = trois(vWPos / 1.7, w3);
+        #endif
         float roc = r1.r * 0.45 + r2.g * 0.35 + r3.a * 0.2;
         #ifndef SOL_DESERT
         vec3 roche = mix(vec3(0.075, 0.066, 0.056), vec3(0.36, 0.32, 0.265), smoothstep(0.2, 0.8, roc));
         roche *= (1.0 - 0.45 * smoothstep(0.6, 1.0, r1.b)) * (1.0 - 0.4 * smoothstep(0.75, 1.0, r2.b));
         roche = mix(roche, vec3(0.2, 0.21, 0.1), smoothstep(0.62, 0.8, r2.r) * 0.35);
+        #ifdef SOL_LEGER
+        vec3 pRoche = penteTrois(vWPos * vec3(1.0, 1.5, 1.0) / 14.0, w3, 5.0, 1.6);
+        #else
         vec3 pRoche = penteTrois(vWPos * vec3(1.0, 1.6, 1.0) / 34.0, w3, 5.5, 0.0) + penteTrois(vWPos * vec3(1.0, 1.4, 1.0) / 7.3, w3, 4.2, 0.8) + penteTrois(vWPos / 1.7, w3, 1.6, 1.0);
+        #endif
         // Éboulis entre l'herbe et la paroi
         float kE = smoothstep(0.12, 0.24, pente + melange * 0.16);
         col = mix(col, mix(terre * 1.6, roche, 0.6) * (0.75 + 0.5 * r3.a), kE * 0.75);
@@ -213,7 +229,11 @@ export function groundMaterial(look: GroundLook, tex: GroundTextures, size: numb
           col = mix(sol, gres, paroi);
           // Lits de roche en saillie
           float lit = texture2D(tBruit, vec2(0.61, (yy + 0.35) / 9.0)).r - texture2D(tBruit, vec2(0.61, (yy - 0.35) / 9.0)).r;
+          #ifdef SOL_LEGER
+          vec3 pGres = penteTrois(vWPos * vec3(1.0, 2.0, 1.0) / 12.0, w3, 3.2, 1.2) + vec3(0.0, lit * 3.2, 0.0);
+          #else
           vec3 pGres = penteTrois(vWPos * vec3(1.0, 1.8, 1.0) / 34.0, w3, 3.0, 0.0) + penteTrois(vWPos * vec3(1.0, 2.2, 1.0) / 7.3, w3, 2.0, 0.6) + penteTrois(vWPos / 1.7, w3, 0.9, 0.8) + vec3(0.0, lit * 3.2, 0.0);
+          #endif
           solPente = mix(pSol, pGres, paroi);
         }
         #endif
@@ -222,7 +242,11 @@ export function groundMaterial(look: GroundLook, tex: GroundTextures, size: numb
         float kN = smoothstep(uNeige - 7.0, uNeige + 9.0, vWPos.y + (b1.r - 0.5) * 26.0 + (b2.r - 0.5) * 8.0) * (1.0 - smoothstep(0.2, 0.34, pente + (roc - 0.5) * 0.4));
         if (kN > 0.0) {
           col = mix(col, vec3(0.62, 0.66, 0.72) * (0.93 + 0.1 * b3.a), kN);
+          #ifdef SOL_LEGER
+          solPente *= 1.0 - 0.8 * kN;
+          #else
           solPente = mix(solPente, penteTrois(vWPos / 21.0, w3, 1.3, 0.0), kN);
+          #endif
           solRugueux = mix(solRugueux, 0.62, kN);
         }
         diffuseColor.rgb *= col;
@@ -238,7 +262,7 @@ export function groundMaterial(look: GroundLook, tex: GroundTextures, size: numb
         }`,
       );
   };
-  mat.customProgramCacheKey = () => `sol|${!!look.desert}|${!!look.paths}`;
+  mat.customProgramCacheKey = () => `sol|${!!look.desert}|${!!look.paths}|${lite}`;
   return mat;
 }
 

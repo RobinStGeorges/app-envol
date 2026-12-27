@@ -217,9 +217,9 @@ export interface SkyUniforms {
 
 const QUAD_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
-/** Largeur × hauteur de l'image du ciel, et nombre de bandes rafraîchies tour à tour (une par image). */
-const MAP: [number, number] = [2048, 640];
-const STRIPS = 24;
+/** Largeur × hauteur de l'image du ciel, nombre de bandes rafraîchies tour à tour (une par image), pas dans les nuages. */
+const FULL = { map: [2048, 640], strips: 24, steps: 36 };
+const LITE = { map: [1536, 480], strips: 48, steps: 20 };
 
 export interface RealSky {
   uniforms: SkyUniforms;
@@ -232,7 +232,8 @@ export interface RealSky {
   environment(pmrem: THREE.PMREMGenerator, ground: THREE.Color): THREE.WebGLRenderTarget;
 }
 
-export function createSky(track: <T extends { dispose(): void }>(x: T) => T): RealSky {
+export function createSky(track: <T extends { dispose(): void }>(x: T) => T, lite = false): RealSky {
+  const { map: MAP, strips: STRIPS, steps: STEPS } = lite ? LITE : FULL;
   const uniforms: SkyUniforms = {
     uZenith: { value: new THREE.Color() },
     uHorizon: { value: new THREE.Color() },
@@ -260,8 +261,8 @@ export function createSky(track: <T extends { dispose(): void }>(x: T) => T): Re
         float r = sqrt(max(0.0, 1.0 - y * y));
         vec3 d = vec3(cos(az) * r, y + 0.035, sin(az) * r); // la Terre est ronde : les nuages descendent à l'horizon
         float t0 = (C0 - uEye.y) / d.y, t1 = (C1 - uEye.y) / d.y;
-        const int N = 36;
-        float dt = min((t1 - t0) / float(N), 190.0);
+        const int N = ${STEPS};
+        float dt = min((t1 - t0) / float(N), ${(6840 / STEPS).toFixed(1)});
         float t = t0 + dt * 0.5;
         float T = 1.0, L = 0.0, A = 0.0;
         for (int i = 0; i < N; i++) {
@@ -337,6 +338,9 @@ export function createSky(track: <T extends { dispose(): void }>(x: T) => T): Re
         }
         if (uEnv > 0.5) c = mix(c, uGround, smoothstep(0.02, -0.06, d.y));
         gl_FragColor = vec4(c, 1.0);
+        // Sans effet dans la chaîne d'images (qualité Max) ; utile quand on dessine droit à l'écran (Normal).
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
     }),
   );
@@ -404,6 +408,16 @@ export function createSky(track: <T extends { dispose(): void }>(x: T) => T): Re
       return pmrem.fromScene(envScene, 0.02, 0.1, 100);
     },
   };
+}
+
+/** Couleur de l'horizon dans une direction (même calcul que `cielBase`), pour la brume simple de la qualité Normale. Pure. */
+export function horizonColor(p: SkyPalette, sun: { x: number; y: number; z: number }, dx: number, dz: number): RGB {
+  const l = Math.hypot(dx, dz) || 1;
+  const h = 0.035;
+  const mu = Math.max(0, ((dx / l) * sun.x + (dz / l) * sun.z) * Math.sqrt(1 - h * h) + h * sun.y);
+  const k = (1 - h) ** 3.2;
+  const g = 0.32 * mu ** 5 * (1 - h) ** 2 + 0.35 * mu ** 40;
+  return [0, 1, 2].map((i) => p.zenith[i] + (p.horizon[i] - p.zenith[i]) * k + p.glow[i] * g) as RGB;
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -128,14 +128,23 @@ La carte **« La maison »** (`charte: true` dans `catalog.ts`) est dessinée da
 Trois niveaux (`settings.graphics` : `bas` | `normal` | `max`, ou `auto`), au choix sur l'écran « Choisis ton animal » et dans Pause → Paramètres → Image (changer relance la partie). `qualityFor` (testé) : auto = Max sur PC, Normal sur téléphone ; Max n'est jamais utilisé sur téléphone (bouton grisé « (PC) »). Anciens réglages : « standard » → Normal, « réaliste » → Max (`parseGraphics`).
 
 - **Bas** : décor allégé (comme un téléphone : modèles « mobile », moins d'arbres et d'animaux), pas d'ombres, végétation de la maison en touffes simples.
-- **Normal** : style dessiné avec **ombres du soleil** (`setupShadows` dans `engine.ts` : une carte d'ombre de 70 m de côté sur PC, 46 m sur téléphone, qui suit le joueur et se recale sur la grille de ses pixels pour ne pas scintiller ; elle suit l'heure du jour et la lune ; `flag` marque ce qui porte et reçoit les ombres — sur téléphone, pas d'ombre pour les petits objets répétés de la maquette, mais toujours pour l'animal joué), végétation détaillée, animaux et personnages lisses.
+- **Normal** : réaliste allégé (téléphone et petits PC), voir plus bas. Hors ligne, si le module réaliste n'a jamais été téléchargé, le jeu revient au style dessiné avec une carte d'ombre qui suit le joueur (`setupShadows` dans `engine.ts`).
 - **Max** : graphismes réalistes (ci-dessous).
 
 Si ça rame (< 24 images/s pendant 6 s) en Normal ou en Max, un bandeau propose le niveau en dessous.
 
+### Normal : réaliste allégé (téléphone)
+
+Même module `src/game/realiste.ts`, avec `lite: true` : mêmes cartes, même ciel, mêmes sols et même eau que Max, mais :
+
+- pas de chaîne d'images (ni occlusion, ni halo, ni passe d'atmosphère) : rendu direct à l'écran, brume simple de Three.js teintée comme l'horizon là où l'on regarde (`horizonColor`, testée) ;
+- 2 cartes d'ombre au lieu de 3 (1024 px près du joueur, 2048 px jusqu'à 130 m, celle-ci redessinée tous les 15 m) ;
+- arbres : modèles environ trois fois plus légers, visibles à moins de 17 m, puis images ; forêts lointaines plus clairsemées, jusqu'à 1 km ;
+- herbe sur 36 m de côté, sol avec moins de lectures de texture (`SOL_LEGER`), nuages calculés en 1536 × 480, finesse d'image plafonnée à 1,5.
+
 ### Max : graphismes réalistes (PC)
 
-Le mode est dans `src/game/realiste.ts`, chargé à la demande (≈ 3 Mo compressés, surtout les textures d'écorce et de feuilles d'ez-tree), et n'est jamais pré-téléchargé par les téléphones.
+Le mode est dans `src/game/realiste.ts`, chargé à la demande (≈ 3 Mo compressés, surtout les textures d'écorce et de feuilles d'ez-tree), et n'est jamais pré-téléchargé : il arrive au premier vol, puis reste sur l'appareil.
 
 - **Ciel** (`atmosphere.ts`) : une même fonction donne la couleur du dôme, de la brume et de la lumière ambiante, donc le paysage se fond dans l'horizon à toute heure. `palette` (pure, testée) = couleurs selon la hauteur du soleil et la couverture. Nuages en volume, calculés dans une image du ciel rafraîchie par bandes (1/24 par image) ; étoiles, Voie lactée et lune la nuit. Les reflets (`scene.environment`) sont refaits quand le soleil a tourné de 3° ou que le temps change.
 - **Brume** : passe d'image (`AtmospherePass`) après l'occlusion : perspective aérienne selon la distance et l'altitude, ombres des nuages sur le relief. `scene.fog` ne sert plus que sous l'eau. Réglage par carte : `MOODS[…].haze`.
@@ -179,7 +188,7 @@ La manette Xbox est lue avec la Gamepad API du navigateur (Chrome, Edge, Firefox
 - **Fonds marins** rangés par cases de 40 m (un dessin par case, caché au-delà de ce que laisse voir l'eau, rien depuis le ciel) : 1,23 million → ~40 000 triangles depuis la plage.
 - **Arbres low-poly** en instances (4 dessins pour toute la forêt au lieu de ~670 objets) avec une nuance par arbre et le vent dans les feuillages (`vent.ts`, aussi sur les arbres du parc).
 - **Animaux** : les pièces fixes de chaque animal sont fusionnées (`fusion.ts` : bouquetin 28 → 14 dessins ; les couleurs de sommets sont gardées) ; bouquetins cachés au-delà de 260 m.
-- **Ombres (qualité Normale)** : une seule carte d'ombre autour du joueur. Mesures `__envolInfo()` (navigateur logiciel, mésange) : forêt 64 / 164 000 (PC), 50 / 77 000 (téléphone), 25 / 49 000 (Bas).
+- **Téléphone, qualité Normale** (dessins / triangles, `__envolInfo()`, écran 844 × 390, avant → après le réaliste allégé) : parc 157 / 138 000 → 179 / 436 000, forêt 59 / 67 000 → 124 / 537 000, montagne 114 / 179 000 → 140 / 439 000, mer 89 / 112 000 → 83 / 202 000, canyon 70 / 242 000 → 103 / 578 000, nuit 54 / 62 000 → 82 / 247 000.
 - **Maison (charte)**, mêmes mesures, ombres comprises : téléphone Bas ≈ 70 dessins / 200 000 triangles, Normal ≈ 100 / 330 000 ; PC Normal ≈ 130-150 / 515 000, Max ≈ 140 / 715 000 (avant : 404 / 504 000 sur PC, 273 / 300 000 sur téléphone).
 - **Menu d'accueil sans Three.js** (fiches des missions dans `lib/missionList.ts`) ; **mode réaliste** : les ~20 textures d'ez-tree sortent du JavaScript à la construction (plugin `ezTreeTextures` dans `vite.config.ts`) : 4 Mo → 94 Ko de code, images en cache.
 - Le HUD ne se met à jour qu'au dixième de mètre près. En dev, `__envolInfo()` donne les appels de dessin et les triangles de l'image.

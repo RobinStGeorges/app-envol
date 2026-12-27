@@ -38,9 +38,9 @@
   const quality = $derived(qualityFor(settings, phone));
   const Q_LABEL: Record<Quality, string> = { bas: 'Bas', normal: 'Normal', max: 'Max' };
   const Q_HELP: Record<Quality, string> = {
-    bas: 'Le plus léger : pas d’ombres, décor simplifié. Pour les vieux téléphones ou pour économiser la batterie.',
-    normal: 'Ombres du soleil, végétation détaillée, animaux et personnages soignés.',
-    max: 'Graphismes réalistes : ciel, vrais arbres, herbe, eau, lumière PBR. PC avec carte graphique (premier chargement ~5 Mo).',
+    bas: 'Style dessiné, le plus léger : pas d’ombres, décor simplifié. Pour les vieux téléphones ou pour économiser la batterie.',
+    normal: 'Graphismes réalistes allégés : ciel, vrais arbres, herbe, eau, ombres du soleil. Pour le téléphone et les petits PC.',
+    max: 'Réaliste au complet : brume, halo, forêts plus denses, herbe à perte de vue. PC avec carte graphique (premier chargement ~5 Mo).',
   };
   // Cartes au style de la charte (la maison) : mêmes niveaux, dans le même style.
   const Q_HELP_CHARTE: Record<Quality, string> = {

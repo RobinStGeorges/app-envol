@@ -52,9 +52,10 @@ import { decorById } from '../src/lib/catalog';
 describe('graphismes réalistes', () => {
   it('auto : réalistes sur PC, jamais sur téléphone', () => {
     expect(useRealistic({ graphics: 'auto' }, false)).toBe(true);
-    expect(useRealistic({ graphics: 'auto' }, true)).toBe(false);
-    expect(useRealistic({ graphics: 'max' }, true)).toBe(false);
-    expect(useRealistic({ graphics: 'normal' }, false)).toBe(false);
+    expect(useRealistic({ graphics: 'auto' }, true)).toBe(true);
+    expect(useRealistic({ graphics: 'max' }, true)).toBe(true);
+    expect(useRealistic({ graphics: 'normal' }, false)).toBe(true);
+    expect(useRealistic({ graphics: 'bas' }, true)).toBe(false);
     expect(useRealistic({ graphics: 'max' }, false)).toBe(true);
   });
   it('réglage lu de façon tolérante', () => {

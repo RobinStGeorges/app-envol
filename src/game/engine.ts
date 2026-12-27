@@ -235,7 +235,13 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const scene = new THREE.Scene();
   // Carte au style de la charte (tranche verticale : la maison) : jamais le mode réaliste, ses trois qualités à elle.
   const charte = !!o.decor.charte;
-  const realistic = !!o.realistic && !charte;
+  // Mode réaliste : module chargé à la demande (il embarque ez-tree et ses textures, ~4 Mo). Hors ligne sans
+  // l'avoir déjà téléchargé, on joue avec le style dessiné.
+  const realisteModule =
+    o.realistic && !charte
+      ? await import('./realiste').catch((e) => (console.warn('Graphismes réalistes indisponibles, style dessiné utilisé', e), null))
+      : null;
+  const realistic = !!realisteModule;
   const quality = o.quality ?? (realistic ? 'max' : 'normal');
   const props = { props: !realistic, mobile: o.detail === 'mobile', quality };
   let world: WorldInfo;
@@ -331,11 +337,9 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   bird.root.traverse((x) => (x.userData.keepShadow = !x.name.includes('coque')));
   scene.add(bird.root);
 
-  // Mode réaliste : module chargé à la demande (il embarque ez-tree et ses textures, ~4 Mo).
   let fx: import('./realiste').RealisticFx | null = null;
-  if (realistic) {
-    const { setupRealistic } = await import('./realiste');
-    fx = await setupRealistic({
+  if (realisteModule) {
+    fx = await realisteModule.setupRealistic({
       renderer,
       scene,
       camera,
@@ -344,6 +348,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       bird: bird.root,
       wingspan: o.bird.wingspan,
       base: import.meta.env.BASE_URL,
+      lite: quality !== 'max',
     });
   }
 
@@ -392,7 +397,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   let fauna = monde.faune ? makeFauna() : null;
 
   // ---------- Ombres du soleil (qualité normale ; le mode réaliste a les siennes) ----------
-  const wantShadows = world.shadows ?? (!realistic && quality === 'normal');
+  const wantShadows = world.shadows ?? (!realistic && quality !== 'bas');
   const shadows = wantShadows ? setupShadows(renderer, scene, { mobile, ground: world.ground, water: world.water }) : null;
   // Humains : traînée lumineuse, cercle de charge, ondes de choc des sauts (sautFx.ts).
   const jumpFx: JumpFx | null = human ? createJumpFx(scene, { mobile }) : null;
@@ -447,9 +452,10 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   // chaîne existante ; en style standard, petite chaîne dédiée, utilisée seulement quand il fait nuit.
   const vision = o.bird.nightVision ? createVisionPass() : null;
   let visionChain: EffectComposer | null = null;
-  if (vision && fx) fx.addPass(vision);
-  else if (vision) {
-    visionChain = new EffectComposer(renderer);
+  // (La version allégée du mode réaliste n'a pas de chaîne : `addPass` répond non.)
+  if (vision && !fx?.addPass(vision)) {
+    // En réaliste, les feuilles comptent sur le lissage (MSAA) pour leurs bords.
+    visionChain = new EffectComposer(renderer, realistic ? new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }) : undefined);
     visionChain.addPass(new RenderPass(scene, camera));
     visionChain.addPass(vision);
     visionChain.addPass(new OutputPass());
@@ -990,8 +996,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       // Sous l'eau, l'écran affiche la profondeur (négative) plutôt que la hauteur au-dessus du fond.
       o.onFrame?.(state, state.mode === 'swim' ? state.y : state.y - groundAt(state.x, state.z));
     }
-    if (fx) fx.render(dt);
-    else if (visionChain && visionLevel > 0.01) visionChain.render(dt);
+    if (visionChain && visionLevel > 0.01) visionChain.render(dt);
+    else if (fx) fx.render(dt);
     else renderer.render(scene, camera);
     // Mesure des images par seconde.
     frames++;

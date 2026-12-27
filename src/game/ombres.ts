@@ -4,21 +4,17 @@
 // additionne les lumières est remplacé le temps de la partie pour choisir la carte au lieu d'additionner.
 import * as THREE from 'three';
 
-const N = 3;
 const LOOP = /#pragma unroll_loop_start\s*for \( int i = 0; i < NUM_DIR_LIGHTS; i \+\+ \) \{[\s\S]*?#pragma unroll_loop_end/;
 
-const CASCADES = `
-	#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == ${N}
+/** Choix de la carte d'ombre parmi `n`, de la plus large à la plus fine, fondues sur leurs bords. */
+const cascades = (n: number) => `defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == ${n}
 		directionalLight = directionalLights[ 0 ];
 		getDirectionalLightInfo( directionalLight, directLight );
 		if ( receiveShadow ) {
-			vec3 csBord = vec3(
-				max( abs( vDirectionalShadowCoord[ 0 ].x - 0.5 ), abs( vDirectionalShadowCoord[ 0 ].y - 0.5 ) ),
-				max( abs( vDirectionalShadowCoord[ 1 ].x - 0.5 ), abs( vDirectionalShadowCoord[ 1 ].y - 0.5 ) ),
-				max( abs( vDirectionalShadowCoord[ 2 ].x - 0.5 ), abs( vDirectionalShadowCoord[ 2 ].y - 0.5 ) ) );
-			vec3 csHors = smoothstep( vec3( 0.42 ), vec3( 0.49 ), csBord );
+			float csHors[ ${n} ];
+			${Array.from({ length: n }, (_, i) => `csHors[ ${i} ] = smoothstep( 0.42, 0.49, max( abs( vDirectionalShadowCoord[ ${i} ].x - 0.5 ), abs( vDirectionalShadowCoord[ ${i} ].y - 0.5 ) ) );`).join('\n\t\t\t')}
 			float csOmbre = 1.0;
-			${[2, 1, 0]
+			${Array.from({ length: n }, (_, k) => n - 1 - k)
         .map(
           (i) => `if ( csHors[ ${i} ] < 1.0 ${i ? `&& csHors[ ${i - 1} ] > 0.0` : ''} ) {
 				directionalLightShadow = directionalLightShadows[ ${i} ];
@@ -29,7 +25,6 @@ const CASCADES = `
 			directLight.color *= csOmbre;
 		}
 		RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
-	#else
 `;
 
 /** Remplace la boucle des lumières directionnelles ; renvoie de quoi remettre l'original. Lève une erreur si Three.js a changé. */
@@ -39,7 +34,7 @@ export function patchLights(): () => void {
   if (original.includes('csOmbre')) return () => {};
   const loop = LOOP.exec(original);
   if (!loop) throw new Error('Ombres : le shader de Three.js a changé (lights_fragment_begin)');
-  chunks.lights_fragment_begin = original.replace(loop[0], () => `${CASCADES}${loop[0]}\n\t#endif`);
+  chunks.lights_fragment_begin = original.replace(loop[0], () => `\t#if ${cascades(3)}\t#elif ${cascades(2)}\t#else\n${loop[0]}\n\t#endif`);
   return () => {
     chunks.lights_fragment_begin = original;
   };
@@ -66,12 +61,14 @@ export interface SunShadows {
   dispose(): void;
 }
 
-/** `near` : demi-côté (m) de la carte la plus fine. */
-export function createSunShadows(scene: THREE.Scene, near: number): SunShadows {
+/** `near` : demi-côté (m) de la carte la plus fine. `lite` : deux cartes (la grande, plus courte, presque jamais redessinée). */
+export function createSunShadows(scene: THREE.Scene, near: number, lite = false): SunShadows {
   const restore = patchLights();
-  const halves = [near, Math.max(48, near * 2.2), 340];
-  const size = 2048;
+  const halves = lite ? [Math.max(11, near), 130] : [near, Math.max(48, near * 2.2), 340];
+  const far = halves.length - 1;
+  const sizes = lite ? [1024, 2048] : [2048, 2048, 2048];
   const lights = halves.map((h, i) => {
+    const size = sizes[i];
     const l = new THREE.DirectionalLight('#ffffff', i ? 0 : 1);
     l.castShadow = true;
     l.shadow.mapSize.set(size, size);
@@ -79,7 +76,7 @@ export function createSunShadows(scene: THREE.Scene, near: number): SunShadows {
     c.left = c.bottom = -h;
     c.right = c.top = h;
     c.near = 1;
-    c.far = i === 2 ? 1700 : 900;
+    c.far = i === far ? 1700 : 900;
     const texel = (2 * h) / size;
     l.shadow.bias = -0.0002 - i * 0.0001;
     l.shadow.normalBias = 0.012 + texel * 1.6;
@@ -95,8 +92,8 @@ export function createSunShadows(scene: THREE.Scene, near: number): SunShadows {
   let frame = 0;
   const place = (i: number, dir: THREE.Vector3) => {
     const l = lights[i];
-    snapCenter(focusV, dir, (2 * halves[i]) / size, l.target.position);
-    l.position.copy(l.target.position).addScaledVector(dir, i === 2 ? 850 : 450);
+    snapCenter(focusV, dir, (2 * halves[i]) / sizes[i], l.target.position);
+    l.position.copy(l.target.position).addScaledVector(dir, i === far ? 850 : 450);
     l.target.updateMatrixWorld();
     l.updateMatrixWorld();
     l.shadow.needsUpdate = true;
@@ -107,11 +104,11 @@ export function createSunShadows(scene: THREE.Scene, near: number): SunShadows {
       focusV.set(f.x, f.y, f.z);
       place(0, dir);
       // Carte moyenne : une image sur deux. Grande carte : tous les 25 m, ou quand le soleil a tourné d'environ un quart de degré.
-      if (frame % 2 === 0) place(1, dir);
-      if (frame < 3 || lastFar.distanceToSquared(focusV) > 625 || lastDir.dot(dir) < 0.99999) {
+      if (far === 2 && frame % 2 === 0) place(1, dir);
+      if (frame < 3 || lastFar.distanceToSquared(focusV) > (lite ? 225 : 625) || lastDir.dot(dir) < (lite ? 0.99995 : 0.99999)) {
         lastFar.copy(focusV);
         lastDir.copy(dir);
-        place(2, dir);
+        place(far, dir);
       }
       frame++;
     },

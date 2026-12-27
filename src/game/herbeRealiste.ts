@@ -18,9 +18,6 @@ export interface GrassLook {
 }
 
 const TILE = 6;
-const TILES = 12; // 72 m de côté
-const SPAN = (TILE * TILES) / 2;
-const BLADES = 5;
 /** Part des touffes gardée au loin, et distances (m) où elles commencent et finissent de s'éclaircir. */
 const KEEP = 0.16;
 const NEAR = 6;
@@ -38,20 +35,24 @@ export function buildGrass(
   scene: THREE.Scene,
   world: WorldInfo,
   look: GrassLook & { sandBelow?: number; snowAbove?: number },
-  o: { uTime: { value: number }; noise: THREE.Texture; track: <T extends { dispose(): void }>(x: T) => T },
+  o: { uTime: { value: number }; noise: THREE.Texture; track: <T extends { dispose(): void }>(x: T) => T; lite?: boolean },
 ) {
   const { track } = o;
+  // 72 m de côté ; qualité Normale (téléphone) : 36 m, touffes plus simples et moins serrées.
+  const TILES = o.lite ? 6 : 12;
+  const SPAN = (TILE * TILES) / 2;
+  const BLADES = o.lite ? 3 : 5;
   // Une touffe : cinq brins de tailles et d'inclinaisons différentes (repère : hauteur 1).
   const rnd0 = mulberry32(5);
   const pos: number[] = [], uv: number[] = [], nor: number[] = [], idx: number[] = [];
-  const SEG = 3;
+  const SEG = o.lite ? 2 : 3;
   for (let b = 0; b < BLADES; b++) {
     const a = (b / BLADES) * Math.PI * 2 + rnd0() * 1.1;
     const cx = Math.cos(a), cz = Math.sin(a);
     const h = 0.6 + rnd0() * 0.4;
     const lean = 0.12 + rnd0() * 0.3;
     const off = 0.03 + rnd0() * 0.12;
-    const w = 0.011 + rnd0() * 0.006;
+    const w = (0.011 + rnd0() * 0.006) * (o.lite ? 1.6 : 1);
     const s = pos.length / 3;
     for (let i = 0; i <= SEG; i++) {
       const t = i / SEG;
@@ -71,7 +72,7 @@ export function buildGrass(
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setIndex(idx);
 
-  const density = Math.round(TILE * TILE * look.density);
+  const density = Math.round(TILE * TILE * look.density * (o.lite ? 0.4 : 1));
   const uEye = { value: new THREE.Vector3() };
   const mat = track(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7, side: THREE.DoubleSide }));
   mat.onBeforeCompile = (sh) => {
@@ -231,7 +232,7 @@ export function buildGrass(
         todo.sort((A, B) => Math.hypot(A[0] - ci, A[1] - cj) - Math.hypot(B[0] - ci, B[1] - cj));
       }
       // Quelques tuiles par image : pas d'à-coup en vol rapide.
-      let budget = first ? 1e9 : 3;
+      let budget = first ? 1e9 : o.lite ? 1 : 3;
       first = false;
       while (todo.length && budget-- > 0) {
         const [i, j] = todo.shift()!;

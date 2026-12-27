@@ -96,9 +96,9 @@ export function qualityFor(s: Pick<Settings, 'graphics'>, isPhone: boolean): Qua
   return isPhone && q === 'max' ? 'normal' : q;
 }
 
-/** Faut-il activer les graphismes réalistes (qualité max) ? Jamais sur téléphone (trop lourd). */
+/** Rendu réaliste ? Max = complet (PC) ; Normal = version allégée (téléphone compris) ; Bas = style dessiné, très léger. */
 export function useRealistic(s: Pick<Settings, 'graphics'>, isPhone: boolean): boolean {
-  return qualityFor(s, isPhone) === 'max';
+  return qualityFor(s, isPhone) !== 'bas';
 }
 
 /** Anciens réglages : « standard » → normal, « réaliste » → max. */

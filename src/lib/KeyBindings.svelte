@@ -60,9 +60,9 @@
   } = $props();
   const Q_LABEL: Record<Quality, string> = { bas: 'Bas', normal: 'Normal', max: 'Max' };
   const Q_HELP: Record<Quality, string> = {
-    bas: 'Le plus léger : pas d’ombres, décor simplifié.',
-    normal: 'Ombres du soleil, végétation détaillée, animaux et personnages soignés.',
-    max: 'Graphismes réalistes : ciel, vrais arbres, herbe, eau (PC avec carte graphique).',
+    bas: 'Style dessiné, le plus léger : pas d’ombres, décor simplifié.',
+    normal: 'Graphismes réalistes allégés : ciel, vrais arbres, herbe, eau, ombres du soleil. Pour le téléphone et les petits PC.',
+    max: 'Réaliste au complet : brume, halo, forêts plus denses (PC avec carte graphique).',
   };
   const RES_LABEL: Record<Resolution, string> = { basse: 'Basse', moyenne: 'Moyenne', haute: 'Haute' };
   const RES_HELP: Record<Resolution, string> = {

@@ -17,10 +17,10 @@ export interface TreeSpot {
 
 export const AZIMUTHS = 12;
 export const ELEVATIONS = [0, 24, 48, 74].map((d) => (d * Math.PI) / 180);
-const FRAME = 192;
 
-/** Distance (m) où le modèle laisse place à l'image, et largeur du fondu. */
-export const LOD = { near: 36, band: 9 };
+/** Distance (m) où le modèle laisse place à l'image, largeur du fondu, modèles proches par espèce, côté d'une photographie (px). */
+const FULL = { near: 36, band: 9, cap: 90, frame: 192 };
+const LITE = { near: 17, band: 5, cap: 16, frame: 160 };
 
 /** Vue photographiée la plus proche d'une direction (repère de l'arbre) : [azimut, élévation]. Pure ; même calcul que le shader. */
 export function frameFor(x: number, y: number, z: number): [number, number] {
@@ -44,7 +44,7 @@ const translucid = (leaf: string) => `#include <lights_fragment_end>
   #endif`;
 
 const DITHER = 'float tramage(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }';
-const FADE = `smoothstep(${LOD.near.toFixed(1)}, ${(LOD.near + LOD.band).toFixed(1)}, distance(uEye, instanceMatrix[3].xyz))`;
+const fade = (lod: typeof FULL) => `smoothstep(${lod.near.toFixed(1)}, ${(lod.near + lod.band).toFixed(1)}, distance(uEye, instanceMatrix[3].xyz))`;
 
 interface Ctx {
   renderer: THREE.WebGLRenderer;
@@ -55,6 +55,8 @@ interface Ctx {
   uEye: { value: THREE.Vector3 };
   /** Direction du soleil (les ombres des images sont vues depuis le soleil). */
   uSunDir: { value: THREE.Vector3 };
+  /** Qualité Normale (téléphone) : modèles simplifiés, plus près. */
+  lite?: boolean;
 }
 
 export interface Species {
@@ -67,9 +69,19 @@ export interface Species {
 /** Une espèce : modèle proche + image lointaine, posés à tous les `spots`. */
 function buildSpecies(ctx: Ctx, sp: Species, spots: TreeSpot[]) {
   const { renderer, scene, track, uTime, uEye, uSunDir } = ctx;
+  const lod = ctx.lite ? LITE : FULL;
+  const FRAME = lod.frame;
   const tree = new Tree();
   tree.loadPreset(sp.preset);
   tree.options.seed = sp.seed;
+  if (ctx.lite) {
+    // Environ trois fois moins de triangles : branches moins rondes, feuilles moins nombreuses mais plus grandes.
+    const { sections, segments } = tree.options.branch as { sections: Record<string, number>; segments: Record<string, number> };
+    for (const k of Object.keys(sections)) sections[k] = Math.max(2, Math.round(sections[k] * 0.55));
+    for (const k of Object.keys(segments)) segments[k] = Math.max(3, Math.round(segments[k] * 0.6));
+    tree.options.leaves.count = Math.max(3, Math.round(tree.options.leaves.count * 0.55));
+    tree.options.leaves.size *= 1.3;
+  }
   tree.generate();
   const box = new THREE.Box3();
   for (const m of [tree.branchesMesh, tree.leavesMesh]) {
@@ -108,7 +120,7 @@ function buildSpecies(ctx: Ctx, sp: Species, spots: TreeSpot[]) {
   const leafColor = new THREE.Color(sp.leaf);
 
   // ---------- Modèle proche ----------
-  const cap = Math.min(spots.length, 90);
+  const cap = Math.min(spots.length, lod.cap);
   const bark = track(new THREE.MeshStandardMaterial({ map: barkSrc.map, normalMap: barkSrc.normalMap, color: barkSrc.color, roughness: 1 }));
   const leaves = track(new THREE.MeshStandardMaterial({ map: leafSrc.map, color: leafColor, roughness: 0.62, side: THREE.DoubleSide, alphaTest: 0.25, alphaToCoverage: true }));
   for (const [mat, leafy] of [[bark, false], [leaves, true]] as const) {
@@ -119,7 +131,7 @@ function buildSpecies(ctx: Ctx, sp: Species, spots: TreeSpot[]) {
         `#include <begin_vertex>
         #ifdef USE_INSTANCING
         vPosM = (instanceMatrix * vec4(position, 1.0)).xyz;
-        vFondu = ${FADE};
+        vFondu = ${fade(lod)};
         float ph = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
         // Le tronc et les branches plient ensemble ; les feuilles frémissent en plus.
         float plie = pow(clamp((position.y - ${box.min.y.toFixed(2)}) / ${H.toFixed(2)}, 0.0, 1.0), 2.0) * ${(H * 0.006).toFixed(3)};
@@ -179,16 +191,15 @@ function buildSpecies(ctx: Ctx, sp: Species, spots: TreeSpot[]) {
   const keep = { t: renderer.getRenderTarget(), auto: renderer.autoClear, c: renderer.getClearColor(new THREE.Color()), a: renderer.getClearAlpha(), sh: renderer.shadowMap.enabled };
   renderer.autoClear = false;
   renderer.shadowMap.enabled = false;
-  const empty = new THREE.Color().setRGB(Math.sqrt(0.09 * leafColor.r), Math.sqrt(0.13 * leafColor.g), Math.sqrt(0.045 * leafColor.b));
   for (const [t, normals] of [[tColor, false], [tNormal, true]] as const) {
     const mats = shots(normals);
     parts.forEach((m, i) => (m.material = mats[i]));
     t.viewport.set(0, 0, W, HH);
     t.scissorTest = false;
     renderer.setRenderTarget(t);
-    // Fond transparent de la couleur du feuillage : pas de liseré sombre quand l'image est réduite au loin.
-    if (normals) renderer.setClearColor(new THREE.Color().setRGB(0.5, 0.85, 0.5, THREE.LinearSRGBColorSpace), 0.6);
-    else renderer.setClearColor(empty, 0);
+    // Fond noir et transparent : le shader divise la couleur par la couverture, donc pas de liseré sombre aux bords.
+    if (normals) renderer.setClearColor(new THREE.Color().setRGB(0.5, 0.85, 0.5, THREE.LinearSRGBColorSpace), 1);
+    else renderer.setClearColor('#000000', 0);
     renderer.clear();
     ELEVATIONS.forEach((el, j) => {
       for (let i = 0; i < AZIMUTHS; i++) {
@@ -211,7 +222,7 @@ function buildSpecies(ctx: Ctx, sp: Species, spots: TreeSpot[]) {
   const quad = track(new THREE.PlaneGeometry(2, 2));
   /** `eye` : direction de vue, en repère monde (position de l'œil, ou soleil pour les ombres). */
   const billboard = (shadow: boolean) => `
-    float vuDist = ${FADE};
+    float vuDist = ${fade(lod)};
     mat3 pose = mat3(instanceMatrix);
     float k2 = dot(pose[0], pose[0]);
     vec3 cL = vec3(0.0, ${center.y.toFixed(3)}, 0.0);
@@ -241,6 +252,7 @@ function buildSpecies(ctx: Ctx, sp: Species, spots: TreeSpot[]) {
         vec4 tC = texture2D(tCouleur, vAtlas);
         vec4 tR = texture2D(tRelief, vAtlas);
         float couv = clamp((tC.a - 0.38) / max(fwidth(tC.a), 0.001) + 0.5, 0.0, 1.0);
+        tC.rgb /= max(tC.a, 0.1);
         diffuseColor.rgb *= tC.rgb * tC.rgb;
         diffuseColor.a = couv;`,
       )
@@ -287,7 +299,7 @@ function buildSpecies(ctx: Ctx, sp: Species, spots: TreeSpot[]) {
     farMesh,
     /** Remplit le modèle détaillé avec les arbres proches de l'œil. */
     update(eye: THREE.Vector3) {
-      const d2 = (LOD.near + LOD.band + 4) ** 2;
+      const d2 = (lod.near + lod.band + 4) ** 2;
       let n = 0;
       for (let i = 0; i < spots.length && n < cap; i++) {
         const s = spots[i];

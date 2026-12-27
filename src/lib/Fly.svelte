@@ -13,7 +13,7 @@
   import { createInputHub } from './inputHub';
   import { watchPadButtons } from './padMenu';
   import TouchControls from './TouchControls.svelte';
-  import { qualityFor } from './settings';
+  import { qualityFor, useRealistic } from './settings';
   import { keyLabel, padLabel } from './keyLabels';
   import type { FlightMode } from '../game/flight';
   import { isPhone } from './device';
@@ -68,7 +68,7 @@
   // svelte-ignore state_referenced_locally
   // svelte-ignore state_referenced_locally
   const quality = qualityFor(settings, isPhone());
-  const realistic = quality === 'max';
+  const realistic = useRealistic(settings, isPhone());
   let slow = $state(false);
   let mode = $state<FlightMode>('fly');
   let toast = $state('');
@@ -545,7 +545,7 @@
     {#if slow && !paused}
       <div class="slow">
         <span>Ça rame un peu ?</span>
-        <button class="fc-btn" onclick={() => onstandard?.()}>{realistic ? 'Qualité normale' : 'Qualité basse'}</button>
+        <button class="fc-btn" onclick={() => onstandard?.()}>{quality === 'max' ? 'Qualité normale' : 'Qualité basse'}</button>
         <button class="fc-btn" aria-label="Fermer" onclick={() => ((slow = false), (slowCount = -1000))}><Icon nom="fermer" /></button>
       </div>
     {/if}

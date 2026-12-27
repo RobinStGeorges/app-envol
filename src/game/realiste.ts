@@ -1,4 +1,4 @@
-// Mode « Réaliste » (PC) : assemble le ciel et la brume (atmosphere.ts), les ombres (ombres.ts), les sols et l'horizon
+// Mode « Réaliste » (complet en qualité Max sur PC, allégé en Normal, téléphone compris) : assemble le ciel et la brume (atmosphere.ts), les ombres (ombres.ts), les sols et l'horizon
 // (solRealiste.ts), l'eau (eauRealiste.ts), les arbres (arbresLoin.ts, plantation.ts), l'herbe (herbeRealiste.ts),
 // convertit tous les matériaux en PBR, et règle le post-traitement et l'heure.
 // Ce module (et ez-tree, ~4 Mo de textures d'écorce et de feuilles) n'est chargé qu'en mode réaliste.
@@ -11,7 +11,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { AtmospherePass, createGrade, createSky, hazeDensity, noiseTexture, palette, slopeTexture } from './atmosphere';
+import { AtmospherePass, createGrade, createSky, hazeDensity, horizonColor, noiseTexture, palette, slopeTexture } from './atmosphere';
 import { createSunShadows } from './ombres';
 import { Tree } from '@dgreenheck/ez-tree';
 import { buildTrees, type Species, type TreeSpot } from './arbresLoin';
@@ -35,6 +35,8 @@ export interface RealisticContext {
   bird: THREE.Object3D;
   wingspan: number;
   base: string;
+  /** Version allégée (qualité Normale, téléphone) : même décor, sans chaîne d'images, avec moins de détails. */
+  lite?: boolean;
 }
 
 export interface RealisticFx {
@@ -42,8 +44,8 @@ export interface RealisticFx {
   /** Heure et météo (ciel.ts) : soleil, lumière, brume. */
   setSky(s: import('./ciel').SkyState): void;
   render(dt: number): void;
-  /** Ajoute une passe d'image (vision nocturne…) avant le halo et la sortie. */
-  addPass(pass: import('three/examples/jsm/postprocessing/Pass.js').Pass): void;
+  /** Ajoute une passe d'image (vision nocturne…) avant le halo et la sortie ; faux s'il n'y a pas de chaîne d'images. */
+  addPass(pass: import('three/examples/jsm/postprocessing/Pass.js').Pass): boolean;
   resize(w: number, h: number): void;
   /** Finesse de l'image (pixels de rendu par pixel CSS). */
   setPixelRatio(pr: number): void;
@@ -113,6 +115,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
   const disposables: { dispose(): void }[] = [];
   const track = <T extends { dispose(): void }>(x: T) => (disposables.push(x), x);
   const night = !!d.night;
+  const lite = !!ctx.lite;
   const uTime = { value: 0 };
 
   // ---------- Rendu ----------
@@ -133,12 +136,12 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
   old.forEach((o) => o.removeFromParent());
 
   // ---------- Soleil (ou lune) et ombres ----------
-  const noise = track(noiseTexture());
+  const noise = track(noiseTexture(lite ? 256 : 512));
   const uEye = { value: new THREE.Vector3() };
   /** Direction de la lumière qui éclaire : soleil le jour, lune la nuit. */
   const lightDir = { value: new THREE.Vector3(0.3, 0.8, 0.4).normalize() };
   // Ombres très fines autour d'une mésange, plus larges autour d'un gypaète.
-  const shadows = track(createSunShadows(scene, Math.min(45, 7 + ctx.wingspan * 14)));
+  const shadows = track(createSunShadows(scene, Math.min(45, 7 + ctx.wingspan * 14), lite));
   const sun = shadows.sun;
   // Lumière renvoyée par le sol et les alentours (le ciel, lui, éclaire par la carte d'environnement).
   const fill = new THREE.HemisphereLight('#ffffff', '#ffffff', 0);
@@ -146,7 +149,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
 
   // ---------- Ciel, éclairage d'environnement ----------
   const pmrem = track(new THREE.PMREMGenerator(renderer));
-  const sky = createSky(track);
+  const sky = createSky(track, lite);
   scene.background = null;
   scene.add(sky.dome);
   let envTarget: THREE.WebGLRenderTarget | null = null;
@@ -162,7 +165,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
     const t = track(loader.load(`${ctx.base}textures/${name}`));
     if (srgb) isSrgbColorTex(t);
     if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    t.anisotropy = Math.min(lite ? 4 : 16, renderer.capabilities.getMaxAnisotropy());
     return t;
   };
   const tGrass = tex('herbe.jpg', true);
@@ -176,7 +179,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
     const done = converted.get(m);
     if (done) return done;
     // Couleurs de sommets (animaux, personnages, feuillage) : léger reflet de velours (tissu, pelage, feuilles).
-    const Mat = lm.vertexColors ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
+    const Mat = lm.vertexColors && !lite ? THREE.MeshPhysicalMaterial : THREE.MeshStandardMaterial;
     const s = track(
       new Mat({
         color: lm.color,
@@ -197,7 +200,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
       s.customProgramCacheKey = () => `pbr|${lm.customProgramCacheKey()}`;
     }
     // Couleurs de sommets (animaux, personnages, feuillage) : un peu moins mat que le reste.
-    if (lm.vertexColors) {
+    if (lm.vertexColors && !lite) {
       const ph = s as THREE.MeshPhysicalMaterial;
       ph.roughness = 0.8;
       ph.sheen = 0.06;
@@ -255,7 +258,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
   const groundBox = new THREE.Box3().setFromObject(world.ground[0]);
   const mapSize = groundBox.max.x - groundBox.min.x;
   const groundLook: GroundLook = { ...mood, dry: mood.grass.dry };
-  const groundMat = track(groundMaterial(groundLook, { noise, slope: track(slopeTexture(noise)), grass: tGrass, dirt: tDirt, paths: mood.paths ? track(bakePaths(mapSize)) : null }, mapSize));
+  const groundMat = track(groundMaterial(groundLook, { noise, slope: track(slopeTexture(noise)), grass: tGrass, dirt: tDirt, paths: mood.paths ? track(bakePaths(mapSize, lite ? 512 : 768)) : null }, mapSize, lite));
   for (const m of world.ground) {
     m.material = groundMat;
     m.receiveShadow = true;
@@ -277,7 +280,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
   // ---------- Eau ----------
   let underside: THREE.Mesh | null = null;
   if (world.water) {
-    const depth = track(bakeDepth((x, z) => heightAt(x, z, d), mapSize, 512));
+    const depth = track(bakeDepth((x, z) => heightAt(x, z, d), mapSize, lite ? 256 : 512));
     const wm = track(waterMaterial({ sea: d.id === 'mer', normal: tex('eau-normale.jpg', false), noise, depth, size: mapSize, uTime }));
     world.water.material = wm;
     world.water.receiveShadow = true;
@@ -317,14 +320,14 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
     const kind = p.kind === 'conifer' ? 'conifer' : 'leafy';
     plant(kind, { x: p.x, y: p.y, z: p.z, rot: p.rot, h: p.h ?? TREE_HEIGHT[kind] * (0.75 + (p.s - 0.7) * 0.5), tint: rndTree() - 0.5 });
   }
-  if (!d.model) for (const t of fillTrees(d)) plant(t.kind, t);
+  if (!d.model) for (const t of lite ? fillTrees(d, 430, 1000, 1.3) : fillTrees(d)) plant(t.kind, t);
   if (d.id === 'parc')
     for (const p of parcPlacements(1.4)) {
       if (p.kind === 'saule') plant('leafy', { ...p, h: 9 * p.s, tint: 0.5 });
       else if (p.kind === 'buisson') plant('bush', { ...p, h: 2 * p.s, tint: rndTree() - 0.5 });
     }
   await texturesReady();
-  const trees = buildTrees({ renderer, scene, track, uTime, uEye, uSunDir: lightDir }, groups);
+  const trees = buildTrees({ renderer, scene, track, uTime, uEye, uSunDir: lightDir, lite }, groups);
 
   // Rochers : forme irrégulière, texture minérale.
   const rocks = world.placements.filter((p) => p.kind === 'rock');
@@ -365,51 +368,56 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
   }
 
   // ---------- Herbe animée autour de la caméra ----------
-  const grass = buildGrass(scene, world, { ...mood.grass, sandBelow: mood.sandBelow, snowAbove: mood.snowAbove }, { uTime, noise, track });
+  const grass = buildGrass(scene, world, { ...mood.grass, sandBelow: mood.sandBelow, snowAbove: mood.snowAbove }, { uTime, noise, track, lite });
 
-  // ---------- Post-traitement ----------
-  const size = renderer.getSize(new THREE.Vector2());
-  // Le tampon principal garde sa profondeur : l'occlusion la relit au lieu de redessiner toute la scène.
-  const rt = new THREE.WebGLRenderTarget(size.x, size.y, {
-    type: THREE.HalfFloatType,
-    samples: 4,
-    depthTexture: new THREE.DepthTexture(size.x, size.y),
-  });
-  const composer = new EffectComposer(renderer, rt);
-  composer.addPass(new RenderPass(scene, camera));
-  const gtao = new GTAOPass(scene, camera, size.x, size.y, { depthTexture: rt.depthTexture! });
-  shareDepth(gtao);
-  gtao.updateGtaoMaterial({ radius: Math.min(2, Math.max(0.12, ctx.wingspan * 1.2)), distanceExponent: 1, thickness: 1, scale: 1 });
-  gtao.blendIntensity = 0.9;
-  // Dans la maison, l'occlusion noircit les petits objets (ampoules) et bruite les arêtes : désactivée.
-  // Dans la maison : rayon court (pieds des murs, dessous des arbres) ; sans quoi les petits objets noircissent.
-  if (d.model) {
-    gtao.updateGtaoMaterial({ radius: Math.min(0.6, Math.max(0.12, ctx.wingspan * 1.2)), distanceExponent: 1.5, thickness: 0.6, scale: 1 });
-    gtao.blendIntensity = 0.65;
-  }
-  composer.addPass(gtao);
-  const air = new AtmospherePass(camera, () => gtao.depthTexture, sky.uniforms, size);
-  composer.addPass(air);
-  // Halo léger, seulement sur les zones vraiment très lumineuses (soleil, reflets).
-  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), night ? 0.3 : 0.16, 0.6, night ? 0.9 : 1.6);
-  composer.addPass(bloom);
-  composer.addPass(new OutputPass());
-  composer.addPass(createGrade());
-  if (import.meta.env.DEV) (window as unknown as { __envolFx?: unknown }).__envolFx = { gtao, bloom, composer };
-  // Occlusion à la taille réelle de l'image (pixels physiques), à demi-résolution sur les très grands écrans.
-  const sizeAo = () => {
-    const w = composer.renderTarget1.width;
-    const h = composer.renderTarget1.height;
-    const k = aoScale(w, h);
-    gtao.setSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+  // ---------- Post-traitement (qualité Max ; en Normal, on dessine droit à l'écran) ----------
+  const buildPost = () => {
+    const size = renderer.getSize(new THREE.Vector2());
+    // Le tampon principal garde sa profondeur : l'occlusion la relit au lieu de redessiner toute la scène.
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, {
+      type: THREE.HalfFloatType,
+      samples: 4,
+      depthTexture: new THREE.DepthTexture(size.x, size.y),
+    });
+    const composer = new EffectComposer(renderer, rt);
+    composer.addPass(new RenderPass(scene, camera));
+    const gtao = new GTAOPass(scene, camera, size.x, size.y, { depthTexture: rt.depthTexture! });
+    shareDepth(gtao);
+    gtao.updateGtaoMaterial({ radius: Math.min(2, Math.max(0.12, ctx.wingspan * 1.2)), distanceExponent: 1, thickness: 1, scale: 1 });
+    gtao.blendIntensity = 0.9;
+    // Dans la maison, l'occlusion noircit les petits objets (ampoules) et bruite les arêtes : désactivée.
+    // Dans la maison : rayon court (pieds des murs, dessous des arbres) ; sans quoi les petits objets noircissent.
+    if (d.model) {
+      gtao.updateGtaoMaterial({ radius: Math.min(0.6, Math.max(0.12, ctx.wingspan * 1.2)), distanceExponent: 1.5, thickness: 0.6, scale: 1 });
+      gtao.blendIntensity = 0.65;
+    }
+    composer.addPass(gtao);
+    const air = new AtmospherePass(camera, () => gtao.depthTexture, sky.uniforms, size);
+    composer.addPass(air);
+    // Halo léger, seulement sur les zones vraiment très lumineuses (soleil, reflets).
+    const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), night ? 0.3 : 0.16, 0.6, night ? 0.9 : 1.6);
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+    composer.addPass(createGrade());
+    if (import.meta.env.DEV) (window as unknown as { __envolFx?: unknown }).__envolFx = { gtao, bloom, composer };
+    // Occlusion à la taille réelle de l'image (pixels physiques), à demi-résolution sur les très grands écrans.
+    const sizeAo = () => {
+      const w = composer.renderTarget1.width;
+      const h = composer.renderTarget1.height;
+      const k = aoScale(w, h);
+      gtao.setSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+    };
+    sizeAo();
+    return { composer, gtao, air, bloom, rt, sizeAo };
   };
-  sizeAo();
+  const post = lite ? null : buildPost();
 
   // ---------- Boucle ----------
   let elapsed = 0;
   const sunDir = new THREE.Vector3(0, 1, 0);
   const moonDir = new THREE.Vector3(0, 1, 0);
-  const fogUnder = scene.fog as THREE.FogExp2;
+  const gaze = new THREE.Vector3();
+  const fog = scene.fog as THREE.FogExp2;
   const setSky: RealisticFx['setSky'] = (st) => {
     const oc = st.overcast;
     if (night) sunDir.set(-0.4, -0.75, 0.5).normalize(); // carte de nuit : minuit passé
@@ -430,13 +438,21 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
     fill.intensity = 0.55;
     // La pupille s'ouvre au crépuscule et la nuit : la scène reste jouable.
     renderer.toneMappingExposure = mood.exposure * (night ? 1 : 1 + 0.9 * dark + 0.25 * st.warmth);
-    air.material.uniforms.uHaze.value = hazeDensity(mood.haze, st.fog) * (1 + 0.9 * st.warmth);
-    air.material.uniforms.uShade.value = 0.5 * (1 - 0.85 * oc);
-    bloom.strength = 0.1 + 0.06 * st.warmth;
-    bloom.threshold = THREE.MathUtils.lerp(2.6, 0.6, dark);
-    fogUnder.density = 0;
+    const haze = hazeDensity(mood.haze, st.fog) * (1 + 0.9 * st.warmth);
+    if (post) {
+      post.air.material.uniforms.uHaze.value = haze;
+      post.air.material.uniforms.uShade.value = 0.5 * (1 - 0.85 * oc);
+      post.bloom.strength = 0.1 + 0.06 * st.warmth;
+      post.bloom.threshold = THREE.MathUtils.lerp(2.6, 0.6, dark);
+      fog.density = 0;
+    } else {
+      // Brume simple de Three.js, de la couleur de l'horizon là où l'on regarde.
+      camera.getWorldDirection(gaze);
+      fog.density = haze * 1.25;
+      fog.color.setRGB(...horizonColor(p, sunDir, gaze.x, gaze.z));
+    }
     // Reflets et lumière du ciel : refaits quand le soleil a tourné de 3° ou que le temps a changé.
-    if (!envTarget || envSun.dot(sunDir) < 0.9986 || Math.abs(envOvercast - oc) > 0.08) {
+    if (!envTarget || envSun.dot(sunDir) < (lite ? 0.9945 : 0.9986) || Math.abs(envOvercast - oc) > 0.08) {
       // Premier affichage, ou heure imposée par une mission : tout le ciel d'un coup, pas bande par bande.
       if (!envTarget || envSun.dot(sunDir) < 0.98) sky.update(renderer, 0, camera.position, true);
       envSun.copy(sunDir);
@@ -460,8 +476,8 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
       grass.update(camera.position);
     },
     setPixelRatio(pr) {
-      composer.setPixelRatio(pr);
-      sizeAo();
+      post?.composer.setPixelRatio(pr);
+      post?.sizeAo();
     },
     adopt(root) {
       root.traverse((o) => {
@@ -481,28 +497,28 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
       // Sous l'eau on ne voit pas à 30 m : ni horizon, ni arbres, ni occlusion.
       if (far) far.visible = !on;
       trees.setVisible(!on);
-      gtao.enabled = !on;
-      air.underwater = on;
+      if (post) {
+        post.gtao.enabled = !on;
+        post.air.underwater = on;
+      }
       if (underside) underside.visible = on;
     },
     addPass(pass) {
-      composer.insertPass(pass, composer.passes.indexOf(bloom));
+      post?.composer.insertPass(pass, post.composer.passes.indexOf(post.bloom));
+      return !!post;
     },
     render(dt) {
-      composer.render(dt);
+      if (post) post.composer.render(dt);
+      else renderer.render(scene, camera);
     },
     resize(w, h) {
-      composer.setSize(w, h);
-      sizeAo();
+      post?.composer.setSize(w, h);
+      post?.sizeAo();
     },
     dispose() {
       grass.dispose();
       envTarget?.dispose();
-      air.dispose();
-      composer.dispose();
-      rt.dispose();
-      gtao.dispose();
-      bloom.dispose();
+      for (const x of post ? [post.air, post.composer, post.rt, post.gtao, post.bloom] : []) x.dispose();
       for (const x of disposables) x.dispose();
     },
   };

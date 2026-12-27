@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { hazeDensity, noiseTexture, palette, slopeTexture } from '../src/game/atmosphere';
+import { hazeDensity, horizonColor, noiseTexture, palette, slopeTexture } from '../src/game/atmosphere';
 import { patchLights, snapCenter } from '../src/game/ombres';
 import { AZIMUTHS, ELEVATIONS, frameFor } from '../src/game/arbresLoin';
 import { farHeight, fillTrees } from '../src/game/plantation';
@@ -98,5 +98,26 @@ describe('arbres et relief lointains', () => {
     expect(keep(0)).toBe(1);
     expect(keep(15)).toBeLessThan(1);
     expect(keep(40)).toBeCloseTo(0.16);
+  });
+});
+
+describe('réaliste allégé (téléphone)', () => {
+  it('la brume prend la couleur du couchant du côté du soleil', () => {
+    const dusk = palette(0.03);
+    const sun = { x: 1, y: 0.03, z: 0 };
+    const west = horizonColor(dusk, sun, 1, 0), east = horizonColor(dusk, sun, -1, 0);
+    expect(west[0]).toBeGreaterThan(east[0]);
+    expect([...west, ...east].every((v) => Number.isFinite(v) && v >= 0)).toBe(true);
+  });
+  it('moins d’arbres au loin que sur PC', () => {
+    const d = decorById('foret');
+    expect(fillTrees(d, 430, 1000, 1.3).length).toBeLessThan(fillTrees(d).length * 0.7);
+  });
+  it('choisit entre 2 ou 3 cartes d’ombre', () => {
+    const restore = patchLights();
+    const code = THREE.ShaderChunk.lights_fragment_begin;
+    restore();
+    expect(code).toContain('NUM_DIR_LIGHT_SHADOWS == 3');
+    expect(code).toContain('NUM_DIR_LIGHT_SHADOWS == 2');
   });
 });

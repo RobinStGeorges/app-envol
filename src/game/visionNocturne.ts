@@ -84,7 +84,7 @@ export function createVisionPass(): ShaderPass & { uniforms: { uLevel: { value: 
         float core = uLevel * (1.0 - smoothstep(${(VISION.rings[1].radius - VISION.rings[1].soft).toFixed(3)}, ${VISION.rings[1].radius.toFixed(3)}, d));
         vec3 col = c.rgb * scale;
         col *= mix(vec3(1.0), vec3(1.2, 1.07, 0.78), core);
-        gl_FragColor = vec4(col, c.a);
+        gl_FragColor = vec4(col, 1.0);
       }`,
   });
   return pass as ShaderPass & { uniforms: { uLevel: { value: number }; uAspect: { value: number } } };
