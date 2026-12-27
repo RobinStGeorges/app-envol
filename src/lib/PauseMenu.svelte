@@ -14,6 +14,8 @@
   import { watchPadButtons } from './padMenu';
   import KeyBindings from './KeyBindings.svelte';
   import { controlsHelp, type InputKind } from './aide';
+  import { criOf } from '../game/cris';
+  import { canCarry } from '../game/prises';
   import { canPlay, NEED_LABEL, type MissionInfo } from './missionList';
   import { formatTime, type MissionRecord } from './missions';
   import { keyLabel, padLabel } from './keyLabels';
@@ -105,7 +107,9 @@
     const k = settings.bindings.keys[a][0];
     return k ? keyLabel(k) : '—';
   };
-  const help = $derived(controlsHelp(bird, input, keyFor, settings.bindings.stick));
+  const help = $derived(controlsHelp({ ...bird, cry: criOf(bird.id)?.label, carries: canCarry(bird, 'brindille') }, input, keyFor, settings.bindings.stick));
+  /** Les missions jouables avec l'animal choisi d'abord. */
+  const ordered = $derived([...missions].sort((a, b) => +canPlay(b, bird) - +canPlay(a, bird)));
   const done = $derived(missions.filter((m) => records[m.id]?.done).length);
   let tiltError = $state('');
 
@@ -271,7 +275,7 @@
             <button class="toggle" onclick={() => selectTab('commandes')}><Icon nom="manette" /> Aide des commandes</button>
           </div>
         {:else if tab === 'missions'}
-          {#each missions as m (m.id)}
+          {#each ordered as m (m.id)}
             {@const ok = canPlay(m, bird)}
             {@const rec = records[m.id]}
             <article class="mission-item" class:done={rec?.done}>

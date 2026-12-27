@@ -34,6 +34,8 @@ export interface InputHub {
   setTouchFlap(on: boolean): void;
   setTouchHover(on: boolean): void;
   setTouchLand(on: boolean): void;
+  setTouchAct(on: boolean): void;
+  setTouchCall(on: boolean): void;
   /** Joystick de vue (moitié droite de l'écran tactile) : vitesse [droite, haut], -1..1. */
   setTouchLook(v: [number, number]): void;
   /** Rend la souris (pause, fin de partie). */
@@ -81,6 +83,8 @@ export function createInputHub(opts: InputHubOptions): InputHub {
   let touchFlap = false;
   let touchHover = false;
   let touchLand = false;
+  let touchAct = false;
+  let touchCall = false;
   let mouseRight = false;
   let touchLook: [number, number] = [0, 0];
   let mouseDX = 0;
@@ -162,7 +166,7 @@ export function createInputHub(opts: InputHubOptions): InputHub {
         readGamepad(pad, o.invertY, o.bindings ?? DEFAULT_BINDINGS),
         readKeyboard(keys, o.invertY, o.bindings ?? DEFAULT_BINDINGS),
         touch,
-        { turn: 0, climb: 0, flap: touchFlap, hover: touchHover, land: touchLand || mouseRight },
+        { turn: 0, climb: 0, flap: touchFlap, hover: touchHover, land: touchLand || mouseRight, act: touchAct, call: touchCall },
         o.tilt ? readTilt(tilt, o.tiltNeutral, screenAngle(), o.invertY) : NEUTRAL,
       );
     },
@@ -170,6 +174,8 @@ export function createInputHub(opts: InputHubOptions): InputHub {
     setTouchFlap: (on) => (touchFlap = on),
     setTouchHover: (on) => (touchHover = on),
     setTouchLand: (on) => (touchLand = on),
+    setTouchAct: (on) => (touchAct = on),
+    setTouchCall: (on) => (touchCall = on),
     setTouchLook: (v) => (touchLook = v),
     releaseMouse() {
       dragging = false;

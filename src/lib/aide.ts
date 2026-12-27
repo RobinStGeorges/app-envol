@@ -9,16 +9,17 @@ export interface HelpRow {
 }
 
 interface AnimalKind {
+  /** Nom du cri (« Miauler »), absent pour un animal muet. */
+  cry?: string;
+  /** Peut saisir et porter des objets. */
+  carries?: boolean;
   walker?: boolean;
   climber?: boolean;
   swimmer?: 'poisson' | 'plongeur';
   canHover?: boolean;
 }
 
-/**
- * `key(action)` : nom de la touche (clavier) ou du bouton (manette) associé ; `stick` : stick qui dirige.
- */
-export function controlsHelp(b: AnimalKind, input: InputKind, key: (a: Action) => string, stick: 'left' | 'right' = 'left'): HelpRow[] {
+function baseHelp(b: AnimalKind, input: InputKind, key: (a: Action) => string, stick: 'left' | 'right' = 'left'): HelpRow[] {
   const touch = input === 'tactile';
   const pad = input === 'manette';
   const both = (a: Action, c: Action) => `${key(a)} / ${key(c)}`;
@@ -64,4 +65,17 @@ export function controlsHelp(b: AnimalKind, input: InputKind, key: (a: Action) =
   if (b.swimmer === 'plongeur') rows.push({ action: 'Plonger', how: 'Piquer au ras de l’eau ; sous l’eau, battre des ailes pour nager, cabrer pour ressortir' });
   rows.push({ action: 'Pause', how: pause });
   return rows;
+}
+
+/**
+ * `key(action)` : nom de la touche (clavier) ou du bouton (manette) associé ; `stick` : stick qui dirige.
+ */
+export function controlsHelp(b: AnimalKind, input: InputKind, key: (a: Action) => string, stick: 'left' | 'right' = 'left'): HelpRow[] {
+  const rows = baseHelp(b, input, key, stick);
+  const extra: HelpRow[] = [];
+  const touch = input === 'tactile';
+  if (b.carries) extra.push({ action: 'Saisir / lâcher', how: touch ? 'Bouton orange, près d’un objet' : `${key('act')}, près d’un objet` });
+  if (b.cry) extra.push({ action: b.cry, how: touch ? 'Bouton des ondes sonores' : key('call') });
+  // Avant la dernière ligne (« Pause »).
+  return [...rows.slice(0, -1), ...extra, rows[rows.length - 1]];
 }

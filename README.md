@@ -64,6 +64,10 @@ Chaque oiseau a son **envergure réelle** (`wingspan` dans `catalog.ts`) : colib
 **Aide à l'écran** : les rappels de commandes ne s'affichent que pendant la première partie avec chaque animal (localStorage `envol:aide-vue`) ; Pause → Commandes montre toute l'aide et « Afficher les rappels pendant le jeu » les remet.
 
 **Missions** (`src/game/missions.ts` pour le code, `src/lib/missionList.ts` pour les fiches, réussites et records dans `src/lib/missions.ts`, localStorage `envol:missions`) : bouton 🎯 en jeu (ou Pause → Missions) ; la barre en haut montre l'avancement, une carte « Mission réussie ! » s'affiche à la fin (temps et record pour les missions chronométrées) ; le menu des cartes affiche 🎯 réussies/total. Certaines missions sont réservées à un animal (`need`). Si « Animaux sauvages » est coupé, une mission qui en a besoin les fait quand même venir. Une mission peut replacer l'animal (`teleport`), imposer la nuit ou le jour (`clock.force`), faire sauter les poissons devant soi (pêche) ou faire tambouriner le pic (son spatialisé à gauche/droite).
+
+**Saisir / lâcher** (`src/game/prises.ts`, touche E, bouton X de la manette, bouton orange au doigt) : brindilles, noix, os, canettes et petites proies. Chaque animal porte selon sa taille (`maxLoad` : envergure au cube pour les oiseaux) ; un seul objet à la fois, six pour Robin et Justine (un sac). Un objet lâché garde l'élan de l'animal et tombe ; un os se casse s'il touche le sol à plus de `BREAK_SPEED` (environ 25 m de chute). Quelques objets sont posés sur chaque carte hors mission (`freeItems`). Le colibri, l'araignée et le poisson ne portent rien. **Crier** (`src/game/cris.ts`, touche F, bouton Y) : une voix par animal, synthétisée ; les animaux farouches à portée s'enfuient, les chiens accourent au sifflet de Robin et Justine (`hearCall` dans `faune.ts`). Dev : `__envolPrises`.
+
+**Missions tirées du comportement des animaux** : bâtir le nid (petits oiseaux), souris à approcher sans courir (chat), moucherons gobés en vol (hirondelle), provisions de noix (pie), canettes à jeter (Robin, Justine), os à casser (gypaète), fleurs à butiner sur place (colibri), campagnols à surprendre en planant (chouette). Deux fabriques dans `missions.ts` : `carryMission` (rapporter) et `huntMission` (chasser, `noise` = distance à laquelle la proie entend). Tests dans `test/actions.test.ts`.
 - Maison : les 5 nids cachés (cheminée, avant-toit, grenier, fond du jardin, cheminée du voisin ; indice de distance toutes les 12 s) ; du jardin au grenier (chat, par l'intérieur).
 - Parc : le cerf caché ; le tour du lac en rase-mottes (< 3 m, sans toucher l'eau, chrono) ; suivre un chien 15 s.
 - Forêt : slalom de 10 anneaux entre les arbres (chrono) ; trouver le pic au son ; de la lisière au cœur sans dépasser 6 m (chrono) ; la chouette repère 3 sangliers de nuit.
@@ -182,7 +186,7 @@ La manette Xbox est lue avec la Gamepad API du navigateur (Chrome, Edge, Firefox
 
 ```
 src/
-  lib/controls.ts      Toutes les sources de contrôle → { turn, climb, flap } (fonctions pures, testées)
+  lib/controls.ts      Toutes les sources de contrôle → { turn, climb, flap, hover, land, act, call } (fonctions pures, testées)
   lib/inputHub.ts      Branche les vrais périphériques (clavier, manette, capteurs) sur controls.ts
   lib/padMenu.ts       Navigation des menus à la manette (un appui = une action)
   lib/catalog.ts       Oiseaux et décors sélectionnables (couleurs, vitesse, agilité…)

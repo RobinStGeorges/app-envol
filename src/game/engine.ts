@@ -26,6 +26,9 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import type { Sfx } from './ambiance';
+import { BREAK_SPEED, canCarry, freeItems, makeItem, Prises, scatter, type PriseHint } from './prises';
+import { criLength, criOf } from './cris';
+import { mulberry32 } from './terrain';
 
 export interface EngineOptions {
   canvas: HTMLCanvasElement;
@@ -60,6 +63,8 @@ export interface EngineOptions {
   onUnderwater?: (on: boolean) => void;
   /** Avancement de la mission en cours (null quand elle est arrêtée). */
   onMission?: (s: MissionStatus | null) => void;
+  /** Objet à portée ou porté (indication et bouton « Saisir / lâcher »), quand ça change. */
+  onPrise?: (h: PriseHint) => void;
   /** Reçoit l'heure et la météo environ une fois par seconde (sons). */
   onSky?: (s: SkyState) => void;
   /** Araignée : point visé par le fil, en fraction de l'écran (0..1 depuis le haut à gauche), null s'il n'y a rien à viser. */
@@ -395,6 +400,27 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   const jumpChest = new THREE.Vector3();
   let lastCharge = -1;
   let shake = 0;
+  // ---------- Objets à saisir (prises.ts) et cri de l'animal (cris.ts) ----------
+  const floorAt = (x: number, z: number) => world.grassAt?.(x, z) ?? groundAt(x, z);
+  /** Sol libre : hors de l'eau et des murs (jardin : sur la pelouse seulement). */
+  const clearAt = (x: number, z: number) =>
+    Math.hypot(x - world.centerX, z - world.centerZ) < world.radius * 0.9 &&
+    !(world.wet?.(x, z) ?? false) &&
+    !(world.grassAt && world.grassAt(x, z) === null) &&
+    !(colliders?.blocked({ x, y: floorAt(x, z) + 0.3, z }, 0.25) ?? false);
+  const prises = new Prises(scene, o.bird, floorAt, colliders ? (x, y, z) => colliders.blocked({ x, y, z }, 0.02) : undefined);
+  {
+    const rnd = mulberry32(0x5a1e);
+    for (const { kind, n } of freeItems(o.decor.id)) {
+      if (!canCarry(o.bird, kind)) continue;
+      for (const p of scatter(n, world.spawn, 4, 35, 4, clearAt, rnd)) prises.add(kind, p.x, p.z, makeItem(kind, track));
+    }
+  }
+  const cri = criOf(o.bird.id);
+  let criWait = 0;
+  let actHeld = false;
+  let callHeld = false;
+  let priseKey = '';
   shadows?.flag(scene);
   fx?.adopt(scene);
   world.adopt?.(scene);
@@ -823,6 +849,31 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
         const trailKind = state.jumpKind === 'super' ? 'super' : state.jumpKind === 'double' && (state.jumpT ?? 9) < 0.75 ? 'double' : false;
         jumpFx.trail(jumpChest, trailKind);
       }
+      // Saisir / lâcher, à l'appui.
+      const got = prises.update(dt, state, !!c.act && !actHeld);
+      actHeld = !!c.act;
+      if (got.grabbed) o.onSfx?.({ kind: 'prise', size: o.bird.wingspan, strength: 0.7 });
+      for (const it of got.landed) {
+        // Un os qui se brise s'entend de loin ; le reste tombe presque sans bruit.
+        const d = Math.hypot(it.x - state.x, it.y - state.y, it.z - state.z);
+        o.onSfx?.({ kind: 'prise', size: o.bird.wingspan, strength: Math.min(1, ((it.impact ?? 0) / BREAK_SPEED) * (30 / Math.max(30, d))), casse: it.broken });
+      }
+      if (o.onPrise) {
+        const h = prises.hint(state);
+        const key = `${h.near}|${h.held}|${h.count}`;
+        if (key !== priseKey) {
+          priseKey = key;
+          o.onPrise(h);
+        }
+      }
+      // Crier : les animaux farouches s'enfuient, les chiens accourent au sifflet.
+      criWait -= dt;
+      if (c.call && !callHeld && cri && criWait <= 0 && !(state.mode === 'swim')) {
+        criWait = criLength(cri) + 0.15;
+        o.onSfx?.({ kind: 'cri', size: o.bird.wingspan, strength: 1, cri });
+        fauna?.call(state, cri.range, human);
+      }
+      callHeld = !!c.call;
       placeCamera(dt);
       if (shake > 0) {
         // Tremblement de la caméra à la réception du grand saut.
@@ -963,6 +1014,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     (window as unknown as { __envolInfo?: unknown }).__envolInfo = () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, progs: renderer.info.programs?.length, pr: renderer.getPixelRatio() });
     (window as unknown as { __envolSea?: unknown }).__envolSea = sea;
     (window as unknown as { __envolLiving?: unknown }).__envolLiving = { get wild() { return wild; }, get fauna() { return fauna; }, thermals, groundAt, spiderSurface, webcast };
+    (window as unknown as { __envolPrises?: unknown }).__envolPrises = prises;
     (window as unknown as { __envolBird?: unknown }).__envolBird = bird.root;
     (window as unknown as { __envolRenderer?: unknown }).__envolRenderer = renderer;
     (window as unknown as { __envolOrbit?: unknown }).__envolOrbit = orbit; // vue libre (captures : idle très négatif = pas de retour)
@@ -1070,6 +1122,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
           wild: () => w.list,
           fish: () => f.fish(),
           fishShadow: () => f.fishShadow(),
+          prises,
+          clear: clearAt,
           sea: sea ? { spots: sea.spots, addCrabs: sea.addCrabs } : undefined,
         },
         {
@@ -1097,6 +1151,8 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
           drum: (pan, gain) => o.onSfx?.({ kind: 'tambour', size: 0.2, strength: gain, pan }),
         },
       );
+      shadows?.flag(scene);
+      fx?.adopt(scene);
       // Repères de la mission (nid, œufs, brindilles…) au style de la carte.
       world.adopt?.(scene);
     },

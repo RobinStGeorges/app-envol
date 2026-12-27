@@ -9,6 +9,10 @@ import type { Placement } from './world';
 import { CANYON, canyonMaze } from './canyon';
 import { PARC, inLake, lakeEdge } from './parc';
 import { mulberry32 } from './terrain';
+import { makeItem, scatter, type Item, type ItemKind, type Prises } from './prises';
+import { stepCritter, type Critter, type CritterState } from './faune';
+import { makeCritter } from './animaux';
+import { mergeStatic, rigRefs } from './fusion';
 import { MISSION_INFO, type MissionInfo } from '../lib/missionList';
 export { canPlay, NEED_LABEL, type MissionNeed } from '../lib/missionList';
 
@@ -49,6 +53,10 @@ export interface MissionWorld {
   fish: () => { x: number; y: number; z: number } | null;
   /** Ombre du poisson qui va sauter (pêche), ou null. */
   fishShadow?: () => { x: number; z: number } | null;
+  /** Objets à saisir et à lâcher (prises.ts). */
+  prises?: Prises;
+  /** Endroit libre au sol : ni eau, ni mur, ni meuble. */
+  clear?: (x: number, z: number) => boolean;
   /** Bord de mer : coins des récifs (tunnels, culs-de-sac) et crabes gardiens. */
   sea?: {
     spots: { x: number; y: number; z: number; kind: string }[];
@@ -597,6 +605,195 @@ function courseMission(
 
 const treesOf = (w: MissionWorld) => w.placements.filter((p) => p.kind !== 'rock');
 
+/** Tire des emplacements au sol, libres d'obstacles. */
+const spotsAround = (w: MissionWorld, n: number, c: { x: number; z: number }, r0: number, r1: number, gap: number) =>
+  scatter(n, c, r0, r1, gap, (x, z) => w.clear?.(x, z) ?? true, mulberry32(Date.now() & 0xffff));
+
+/** Mission « rapporter » : saisir des objets et les porter jusqu'à un endroit (nid, cachette, corbeille). */
+function carryMission(
+  id: string,
+  title: string,
+  o: {
+    kind: ItemKind;
+    label: string;
+    count: number;
+    site: (w: MissionWorld) => V3;
+    /** Distance (m) à laquelle l'objet est déposé. */
+    radius: number;
+    from: (w: MissionWorld) => { x: number; z: number; r0: number; r1: number };
+    /** Repère posé sur le site ; `grow(k)` suit l'avancement (0..1). */
+    marker: (track: Track) => { g: THREE.Object3D; grow?: (k: number) => void };
+    bring: string;
+  },
+) {
+  return (w: MissionWorld): MissionTracker => {
+    const b = base(w);
+    const site = o.site(w);
+    const from = o.from(w);
+    const mine: Item[] = spotsAround(w, o.count, from, from.r0, from.r1, 3).map((p) => w.prises!.add(o.kind, p.x, p.z, makeItem(o.kind, b.track)));
+    const marker = o.marker(b.track);
+    marker.g.position.set(...site);
+    b.add(marker.g);
+    marker.grow?.(0);
+    const beacon = b.add(makeBeacon(b.track, Math.min(1.2, o.radius * 0.6), 7, '#ffd34a'));
+    beacon.position.set(...site);
+    let got = 0;
+    let carrying = 0;
+    return {
+      update(f) {
+        const done = () => got >= o.count;
+        if (!done()) b.tick(f.dt);
+        const p = posOf(f.state);
+        const held = w.prises!.held.filter((h) => h.kind === o.kind);
+        if (held.length > carrying) {
+          b.progressed();
+          if (got + held.length === 1) b.say(o.bring, 3);
+        }
+        if (!done() && held.length && Math.hypot(site[0] - p[0], site[1] - p[1], site[2] - p[2]) < o.radius) {
+          for (const h of held) {
+            w.prises!.remove(h);
+            got = Math.min(o.count, got + 1);
+          }
+          marker.grow?.(got / o.count);
+          b.progressed();
+          if (!done()) b.say(`Déposé ! Encore ${o.count - got}.`, 1.8);
+          held.length = 0;
+        }
+        carrying = held.length;
+        const left = w.prises!.items.filter((i) => i.kind === o.kind && i.state === 'pose');
+        const enough = got + held.length >= o.count || (held.length > 0 && w.prises!.full);
+        b.aim(enough ? site : nearestOf(left.map((i) => [i.x, i.y, i.z] as V3), p), enough ? 6 : 12);
+        const bag = held.length ? (w.prises!.capacity > 1 ? ` · ${held.length} dans le sac` : ' · à déposer') : '';
+        return b.status(id, title, done() ? `${o.label} : ${got}/${o.count} en ${fmt(b.time)} s` : `${o.label} : ${got}/${o.count}${bag}`, done());
+      },
+      dispose() {
+        for (const i of mine) w.prises?.remove(i);
+        b.dispose();
+      },
+    };
+  };
+}
+
+/** Petit rongeur : invisible de loin, il file dès qu'il entend quelque chose. */
+const rodent = (id: string, name: string, body: string): Critter => ({
+  id, name, len: 0.11, height: 0.05, colors: { body, belly: '#d9cdbb', head: body, legs: '#a08470' }, gait: 'pas', walk: 0.35, run: 2.4, shy: 1, range: 6, ears: 'rond', tail: 'long', snout: 0.8,
+});
+
+/** Mission « chasser » : les proies fuient selon le bruit que fait le chasseur (`noise` : distance de fuite, m). */
+function huntMission(id: string, title: string, label: string, sp: Critter, count: number, r: [number, number], noise: (f: MissionFrame) => number, scared: string) {
+  return (w: MissionWorld): MissionTracker => {
+    const b = base(w);
+    const rnd = mulberry32(Date.now() & 0xffff);
+    const mats = new Map<string, THREE.Material>();
+    const ok = (x: number, z: number) => w.clear?.(x, z) ?? true;
+    const prey = spotsAround(w, count, w.spawn, r[0], r[1], 6).map((p) => {
+      const rig = makeCritter(sp, b.track, mats);
+      mergeStatic(rig.root, b.track, rigRefs(rig));
+      const g = makeItem('proie', b.track);
+      g.add(rig.root);
+      const s: CritterState = { x: p.x, z: p.z, yaw: rnd() * 6.28, mode: 'pause', timer: rnd() * 3, tx: p.x, tz: p.z, hx: p.x, hz: p.z, speed: 0, phase: 0 };
+      const item = w.prises!.add('proie', p.x, p.z, g);
+      item.name = sp.id === 'souris' ? 'la souris' : 'le campagnol';
+      return { rig, s, item, caught: false };
+    });
+    let got = 0;
+    return {
+      update(f) {
+        b.tick(f.dt);
+        const shy = noise(f);
+        for (const q of prey) {
+          if (q.caught) continue;
+          if (q.item.state === 'porte') {
+            q.caught = true;
+            got++;
+            w.prises!.remove(q.item);
+            b.progressed();
+            b.say(`${label} : ${got}/${prey.length} !`, 1.8);
+            continue;
+          }
+          const was = q.s.mode;
+          q.s = stepCritter(q.s, { ...sp, shy }, f.dt, rnd, ok, f.state);
+          if (q.s.mode === 'fuite' && was !== 'fuite') b.say(scared, 2);
+          q.item.x = q.s.x;
+          q.item.z = q.s.z;
+          q.item.y = w.prises!.floor(q.s.x, q.s.z);
+          q.rig.root.rotation.y = q.s.yaw;
+          for (const l of q.rig.legs) l.g.rotation.x = l.rest[0] + Math.sin(q.s.phase + (l.front ? 0 : Math.PI) + (l.left ? Math.PI : 0)) * Math.min(0.7, q.s.speed);
+        }
+        const left = prey.filter((q) => !q.caught).map((q) => [q.item.x, q.item.y, q.item.z] as V3);
+        b.aim(nearestOf(left, posOf(f.state)), 10);
+        return b.status(id, title, `${label} : ${got}/${prey.length}`, prey.length > 0 && got >= prey.length);
+      },
+      dispose() {
+        for (const q of prey) w.prises?.remove(q.item);
+        b.dispose();
+      },
+    };
+  };
+}
+
+/** Fleur tubulaire rouge (celles que les colibris préfèrent), corolles à 1,4 m du sol. */
+function makeFlower(track: Track): { g: THREE.Group; petals: THREE.MeshLambertMaterial } {
+  const g = new THREE.Group();
+  const stem = track(new THREE.MeshLambertMaterial({ color: '#4f8a3a', flatShading: true }));
+  const petals = track(new THREE.MeshLambertMaterial({ color: '#d8322e', flatShading: true }));
+  const s = new THREE.Mesh(track(new THREE.CylinderGeometry(0.012, 0.02, 1.4, 6)), stem);
+  s.position.y = 0.7;
+  g.add(s);
+  const leaf = track(new THREE.SphereGeometry(0.14, 6, 4));
+  const bell = track(new THREE.ConeGeometry(0.045, 0.16, 8, 1, true));
+  petals.side = THREE.DoubleSide;
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const l = new THREE.Mesh(leaf, stem);
+    l.scale.set(1.3, 0.12, 0.5);
+    l.position.set(Math.cos(a) * 0.14, 0.25 + i * 0.12, Math.sin(a) * 0.14);
+    l.rotation.y = -a;
+    g.add(l);
+    const c = new THREE.Mesh(bell, petals);
+    c.position.set(Math.cos(a) * 0.1, 1.36 + (i % 2) * 0.1, Math.sin(a) * 0.1);
+    // Gorge de la corolle tournée vers l'extérieur.
+    c.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), new THREE.Vector3(Math.cos(a), 0.25, Math.sin(a)).normalize());
+    g.add(c);
+  }
+  return { g, petals };
+}
+
+/** Corbeille à papier en lattes de bois. */
+function makeBin(track: Track): THREE.Group {
+  const g = new THREE.Group();
+  const wood = track(new THREE.MeshLambertMaterial({ color: '#6b4a2e', flatShading: true }));
+  const metal = track(new THREE.MeshLambertMaterial({ color: '#39443f', flatShading: true }));
+  const slat = track(new THREE.BoxGeometry(0.09, 0.78, 0.025));
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    const m = new THREE.Mesh(slat, wood);
+    m.position.set(Math.sin(a) * 0.26, 0.45, Math.cos(a) * 0.26);
+    m.rotation.y = a;
+    g.add(m);
+  }
+  const hoop = track(new THREE.TorusGeometry(0.28, 0.018, 6, 24).rotateX(Math.PI / 2));
+  for (const y of [0.12, 0.8]) {
+    const m = new THREE.Mesh(hoop, metal);
+    m.position.y = y;
+    g.add(m);
+  }
+  const inside = new THREE.Mesh(track(new THREE.CylinderGeometry(0.24, 0.24, 0.66, 14)), metal);
+  inside.position.y = 0.4;
+  g.add(inside);
+  return g;
+}
+
+/** Point sec le plus proche de (x, z), en s'éloignant en cercles. */
+function clearNear(w: MissionWorld, x: number, z: number): { x: number; z: number } {
+  for (let r = 0; r < 30; r += 1.5)
+    for (let k = 0; k < 10; k++) {
+      const p = { x: x + Math.cos(k * 0.628) * r, z: z + Math.sin(k * 0.628) * r };
+      if (w.clear?.(p.x, p.z) ?? true) return p;
+    }
+  return { x, z };
+}
+
 const CREATORS: Pick<MissionDef, 'id' | 'create'>[] = [
   // ----- La maison
   {
@@ -637,6 +834,43 @@ const CREATORS: Pick<MissionDef, 'id' | 'create'>[] = [
         dispose: b.dispose,
       };
     },
+  },
+  {
+    id: 'maison-nid',
+    create: carryMission('maison-nid', 'Bâtir le nid', {
+      kind: 'brindille',
+      label: 'Brindilles',
+      count: 5,
+      site: () => [7.375, 4.0, 0.51], // sous l'avant-toit, côté jardin
+      radius: 1.3,
+      from: () => ({ x: 6.2, z: -18, r0: 0, r1: 13 }),
+      marker: (track) => {
+        const g = makeNest(track);
+        const eggs = g.children.slice(1);
+        return {
+          g,
+          grow(k) {
+            g.scale.setScalar(0.45 + 0.55 * k);
+            for (const e of eggs) e.visible = k >= 1;
+          },
+        };
+      },
+      bring: 'Une brindille ! Apporte-la sous l’avant-toit (colonne de lumière).',
+    }),
+  },
+  {
+    id: 'maison-souris',
+    create: huntMission(
+      'maison-souris',
+      'À pas de velours',
+      'Souris',
+      rodent('souris', 'Souris', '#8d8478'),
+      3,
+      [5, 16],
+      // Au pas, les coussinets sont silencieux ; en courant, elles entendent de loin.
+      (f) => (Math.abs(f.state.speed) > 1.3 || !f.state.grounded ? 5 : 0.35),
+      'Elle t’a entendu ! Approche en marchant.',
+    ),
   },
   // ----- Le parc
   {
@@ -682,6 +916,99 @@ const CREATORS: Pick<MissionDef, 'id' | 'create'>[] = [
       12,
       15,
     ),
+  },
+  {
+    id: 'parc-moucherons',
+    create(w, ctl) {
+      const b = base(w);
+      const rnd = mulberry32(12);
+      const N = 12;
+      const M = 18;
+      const mat = b.track(new THREE.PointsMaterial({ color: '#14100c', size: 0.1, transparent: true, opacity: 0.9, depthWrite: false }));
+      const swarms = scatter(N, PARC.lake, 0, PARC.lake.r, 11, (x, z) => lakeEdge(x, z) < -3 && Math.hypot(x - PARC.island.x, z - PARC.island.z) > PARC.island.r + 6, rnd).map((p, i) => {
+        const pos = new Float32Array(M * 3);
+        const geo = b.track(new THREE.BufferGeometry());
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        const pts = b.add(new THREE.Points(geo, mat));
+        pts.frustumCulled = false;
+        pts.renderOrder = 5; // après l'eau, qui est transparente
+        pts.userData.noWeb = true;
+        return { c: [p.x, 1.2 + (i % 4) * 0.7, p.z] as V3, pos, geo, pts, eaten: false };
+      });
+      ctl.teleport({ ...w.spawn, above: 4, speed: 1 });
+      let got = 0;
+      return {
+        update(f) {
+          if (got < swarms.length) b.tick(f.dt);
+          const p = posOf(f.state);
+          swarms.forEach((s, i) => {
+            if (s.eaten) return;
+            if (Math.hypot(s.c[0] - p[0], s.c[1] - p[1], s.c[2] - p[2]) < 1.5) {
+              s.eaten = true;
+              s.pts.visible = false;
+              got++;
+              return;
+            }
+            // Danse des moucherons : chacun tourne en montant et descendant autour du centre.
+            for (let k = 0; k < M; k++) {
+              const a = b.time * (1.6 + (k % 5) * 0.4) + k * 2.4 + i;
+              const r = 0.25 + 0.45 * ((k * 7) % 10) * 0.1;
+              s.pos[k * 3] = s.c[0] + Math.cos(a) * r;
+              s.pos[k * 3 + 1] = s.c[1] + Math.sin(b.time * 3 + k) * 0.45;
+              s.pos[k * 3 + 2] = s.c[2] + Math.sin(a * 1.1) * r;
+            }
+            s.geo.attributes.position.needsUpdate = true;
+          });
+          const done = got >= swarms.length;
+          b.aim(nearestOf(swarms.filter((s) => !s.eaten).map((s) => s.c), p), 0);
+          return b.status('parc-moucherons', 'La chasse aux moucherons', done ? `Tout gobé en ${fmt(b.time)} s !` : `Nuages : ${got}/${swarms.length} · ${fmt(b.time)} s`, done);
+        },
+        dispose: b.dispose,
+      };
+    },
+  },
+  {
+    id: 'parc-provisions',
+    create: carryMission('parc-provisions', 'Les provisions de l’hiver', {
+      kind: 'noix',
+      label: 'Noix cachées',
+      count: 4,
+      site: (w) => {
+        // Au pied d'un arbre isolé, ni trop près ni trop loin du départ.
+        const d = (t: { x: number; z: number }) => Math.abs(Math.hypot(t.x - w.spawn.x, t.z - w.spawn.z) - 40);
+        const t = [...treesOf(w)].sort((a, c) => d(a) - d(c))[0] ?? { x: 20, z: 10 };
+        const k = 1.3 / Math.max(0.1, Math.hypot(w.spawn.x - t.x, w.spawn.z - t.z));
+        const x = t.x + (w.spawn.x - t.x) * k;
+        const z = t.z + (w.spawn.z - t.z) * k;
+        return [x, w.groundAt(x, z), z];
+      },
+      radius: 2.2,
+      from: (w) => ({ ...w.spawn, r0: 6, r1: 32 }),
+      marker: (track) => {
+        const g = new THREE.Group();
+        const feuilles = track(new THREE.MeshLambertMaterial({ color: '#a8702e', flatShading: true }));
+        const tas = new THREE.Mesh(track(new THREE.SphereGeometry(0.3, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2)), feuilles);
+        g.add(tas);
+        return { g, grow: (k) => tas.scale.set(0.8 + k * 0.5, 0.25 + k * 0.45, 0.8 + k * 0.5) };
+      },
+      bring: 'Une noix ! Cache-la au pied de l’arbre (colonne de lumière).',
+    }),
+  },
+  {
+    id: 'parc-dechets',
+    create: carryMission('parc-dechets', 'Un parc tout propre', {
+      kind: 'dechet',
+      label: 'Canettes jetées',
+      count: 6,
+      site: (w) => {
+        const p = clearNear(w, PARC.kiosque.x + 11, PARC.kiosque.z);
+        return [p.x, w.groundAt(p.x, p.z), p.z];
+      },
+      radius: 1.8,
+      from: () => ({ x: PARC.kiosque.x + 30, z: PARC.kiosque.z, r0: 3, r1: 24 }),
+      marker: (track) => ({ g: makeBin(track) }),
+      bring: 'Dans le sac ! Tu peux tout porter d’un coup, puis vider à la corbeille.',
+    }),
   },
   // ----- La forêt
   {
@@ -835,6 +1162,44 @@ const CREATORS: Pick<MissionDef, 'id' | 'create'>[] = [
       };
     },
   },
+  {
+    id: 'montagne-os',
+    create(w) {
+      const b = base(w);
+      const N = 3;
+      const bones = spotsAround(w, N, w.spawn, 12, 45, 12).map((p) => w.prises!.add('os', p.x, p.z, makeItem('os', b.track)));
+      const seen = new Set<Item>();
+      let got = 0;
+      return {
+        update(f) {
+          b.tick(f.dt);
+          const s = f.state;
+          for (const i of w.prises!.items) {
+            if (i.kind !== 'os' || i.impact === undefined || seen.has(i)) continue;
+            if (i.broken) {
+              seen.add(i);
+              got++;
+              b.progressed();
+              b.say(got < N ? `Crac ! Encore ${N - got}.` : 'Crac ! Festin de moelle.', 2);
+            } else {
+              i.impact = undefined;
+              b.say('Pas assez haut, l’os est intact. Lâche-le à plus de 30 m.', 3);
+            }
+          }
+          const holding = w.prises!.held.some((h) => h.kind === 'os');
+          const left = w.prises!.items.filter((i) => i.kind === 'os' && i.state === 'pose' && !i.broken);
+          b.aim(holding ? null : nearestOf(left.map((i) => [i.x, i.y, i.z] as V3), posOf(s)), 6);
+          const h = Math.round(s.y - w.groundAt(s.x, s.z));
+          const done = got >= N;
+          return b.status('montagne-os', 'Le casseur d’os', `Os cassés : ${Math.min(got, N)}/${N}${holding ? ` · ${h} m${h >= 30 ? ' : lâche-le !' : ' de haut'}` : ''}`, done);
+        },
+        dispose() {
+          for (const i of bones) w.prises?.remove(i);
+          b.dispose();
+        },
+      };
+    },
+  },
   // ----- Le bord de mer
   {
     id: 'mer-peche',
@@ -976,7 +1341,65 @@ const CREATORS: Pick<MissionDef, 'id' | 'create'>[] = [
       },
     ),
   },
+  {
+    id: 'canyon-nectar',
+    create(w, ctl) {
+      const b = base(w);
+      const N = 6;
+      const SIP = 1.2;
+      const flowers = scatter(N, { x: 0, z: 0 }, CANYON.pond + 3, CANYON.pond + 11, 9, (x, z) => (w.clear?.(x, z) ?? true) && w.groundAt(x, z) < 6, mulberry32(5)).map((p) => {
+        const y = w.groundAt(p.x, p.z);
+        const m = makeFlower(b.track);
+        m.g.position.set(p.x, y, p.z);
+        b.add(m.g);
+        return { ...m, c: [p.x, y + 1.4, p.z] as V3, drunk: 0 };
+      });
+      ctl.teleport({ ...w.spawn, above: 3, speed: 1 });
+      let got = 0;
+      return {
+        update(f) {
+          if (got < flowers.length) b.tick(f.dt);
+          const p = posOf(f.state);
+          let sip = 0;
+          for (const fl of flowers) {
+            if (fl.drunk >= SIP || Math.hypot(fl.c[0] - p[0], fl.c[1] - p[1], fl.c[2] - p[2]) > 0.8) continue;
+            if (f.state.mode !== 'hover') {
+              b.say('Reste sur place devant la fleur !', 1);
+              continue;
+            }
+            fl.drunk += f.dt;
+            sip = fl.drunk / SIP;
+            if (fl.drunk >= SIP) {
+              got++;
+              fl.petals.color.set('#e8b9a8');
+              b.progressed();
+              b.say(got < flowers.length ? `Délicieux ! Encore ${flowers.length - got}.` : 'Plus une goutte !', 1.6);
+            }
+          }
+          const done = got >= flowers.length;
+          b.aim(nearestOf(flowers.filter((x) => x.drunk < SIP).map((x) => x.c), p), 8);
+          const now = sip > 0 && sip < 1 ? ` · ${Math.round(sip * 100)} %` : '';
+          return b.status('canyon-nectar', 'Le nectar de l’oasis', done ? `Tout bu en ${fmt(b.time)} s !` : `Fleurs : ${got}/${flowers.length}${now} · ${fmt(b.time)} s`, done);
+        },
+        dispose: b.dispose,
+      };
+    },
+  },
   // ----- La nuit étoilée
+  {
+    id: 'nuit-campagnols',
+    create: huntMission(
+      'nuit-campagnols',
+      'La chasse silencieuse',
+      'Campagnols',
+      rodent('campagnol', 'Campagnol', '#7a5a3c'),
+      3,
+      [15, 50],
+      // Vol plané de la chouette : aucun bruit ; un battement s'entend.
+      (f) => (f.flapping ? 9 : 0),
+      'Il a entendu tes ailes ! Finis l’approche en planant.',
+    ),
+  },
   {
     id: 'nuit-herissons',
     create: findMission('nuit-herissons', 'Les hérissons', 'Hérissons', () => [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], 6, {

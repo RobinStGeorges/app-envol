@@ -6,6 +6,8 @@
 //
 // La « recette » de chaque carte est une donnée pure (testée) ; le moteur audio la joue.
 
+import type { Cri } from './cris';
+
 export type Layer =
   | 'vent'
   | 'brise'
@@ -96,7 +98,11 @@ export type Sfx =
   /** Humains : double saut (souffle) ou départ du saut chargé (`super` : coup sourd et grand souffle). */
   | { kind: 'saut'; size: number; strength: number; super?: boolean }
   /** Réception du saut chargé : choc grave et gravillons. */
-  | { kind: 'impact'; size: number; strength: number };
+  | { kind: 'impact'; size: number; strength: number }
+  /** Cri de l'animal joué (cris.ts). */
+  | { kind: 'cri'; size: number; strength: number; cri: Cri }
+  /** Objet saisi, lâché ou posé ; os qui se casse. */
+  | { kind: 'prise'; size: number; strength: number; casse?: boolean };
 
 type Ctx = AudioContext;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -797,6 +803,80 @@ export function startAmbiance(decorId: string, volumes: { music: number; nature:
       g.gain.value = 0;
       const p = ctx.createStereoPanner();
       p.pan.value = rand(-0.08, 0.08);
+      if (e.kind === 'cri') {
+        let t0 = t + 0.01;
+        for (const n of e.cri.notes) {
+          const o = ctx.createOscillator();
+          o.type = e.cri.wave;
+          o.frequency.setValueAtTime(n.f0, t0);
+          o.frequency.exponentialRampToValueAtTime(n.f1, t0 + n.dur);
+          const og = ctx.createGain();
+          const peak = e.cri.gain * e.strength;
+          const att = Math.min(0.03, n.dur * 0.25);
+          og.gain.setValueAtTime(0.0001, t0);
+          og.gain.exponentialRampToValueAtTime(peak, t0 + att);
+          og.gain.setValueAtTime(peak, t0 + n.dur * 0.6);
+          og.gain.exponentialRampToValueAtTime(0.0001, t0 + n.dur);
+          let out: AudioNode = o;
+          if (e.cri.mouth) {
+            // Gueule qui s'ouvre puis se referme : « mi-aou ».
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.Q.value = 2.2;
+            bp.frequency.setValueAtTime(n.f1 > n.f0 ? 2300 : 1500, t0);
+            bp.frequency.exponentialRampToValueAtTime(n.f1 > n.f0 ? 1500 : 650, t0 + n.dur);
+            out = o.connect(bp);
+          }
+          out.connect(og).connect(p);
+          if (n.vib) {
+            const lfo = ctx.createOscillator();
+            const depth = ctx.createGain();
+            lfo.frequency.value = n.vib[1];
+            depth.gain.value = n.vib[0];
+            lfo.connect(depth).connect(o.frequency);
+            lfo.start(t0);
+            lfo.stop(t0 + n.dur);
+          }
+          if (e.cri.rough) {
+            const s2 = ctx.createBufferSource();
+            s2.buffer = noise;
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.Q.value = 3;
+            bp.frequency.value = (n.f0 + n.f1) / 2;
+            const g2 = ctx.createGain();
+            g2.gain.value = e.cri.rough;
+            s2.connect(bp).connect(g2).connect(og);
+            s2.start(t0, Math.random() * 3, n.dur);
+          }
+          o.start(t0);
+          o.stop(t0 + n.dur + 0.02);
+          t0 += n.dur + n.gap;
+        }
+        p.connect(sfxBus);
+        return;
+      }
+      if (e.kind === 'prise') {
+        // Petit « toc » sec ; os cassé : craquement plus fort en plusieurs éclats.
+        const hits = e.casse ? 5 : 1;
+        for (let i = 0; i < hits; i++) {
+          const t0 = t + i * rand(0.02, 0.05);
+          const s2 = ctx.createBufferSource();
+          s2.buffer = noise;
+          const bp = ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.Q.value = 3;
+          bp.frequency.value = e.casse ? rand(900, 2600) : 1400;
+          const g2 = ctx.createGain();
+          g2.gain.setValueAtTime(0.0001, t0);
+          g2.gain.exponentialRampToValueAtTime((e.casse ? 0.6 : 0.2) * e.strength, t0 + 0.003);
+          g2.gain.exponentialRampToValueAtTime(0.0001, t0 + (e.casse ? 0.09 : 0.05));
+          s2.connect(bp).connect(g2).connect(p);
+          s2.start(t0, Math.random() * 3, 0.1);
+        }
+        p.connect(sfxBus);
+        return;
+      }
       if (e.kind === 'plouf') {
         // Gerbe d'eau : souffle large et bref, puis glouglou (bulles) qui monte.
         const lp = ctx.createBiquadFilter();
