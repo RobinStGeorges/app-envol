@@ -185,6 +185,21 @@ export function stepCritter(
   return { ...st, x: nx, z: nz, yaw, speed, timer, phase: (st.phase + ((speed * dt) / stride) * Math.PI * 2) % (Math.PI * 2) };
 }
 
+/** Réaction d'un animal au cri du joueur. Pur. */
+export function hearCall(s: CritterState, sp: Critter, p: { x: number; z: number }, range: number, dogs: boolean): CritterState {
+  const d = Math.hypot(s.x - p.x, s.z - p.z);
+  if (sp.playful && dogs && d < range * 2.5) {
+    // Le chien accourt et s'arrête à deux pas.
+    const k = Math.max(0, d - 2) / Math.max(d, 0.01);
+    return { ...s, mode: 'marche', fast: true, timer: 15, tx: s.x + (p.x - s.x) * k, tz: s.z + (p.z - s.z) * k };
+  }
+  if (sp.shy > 0 && d < range && s.mode !== 'fuite') {
+    const a = Math.atan2(s.x - p.x, s.z - p.z);
+    return { ...s, mode: 'fuite', timer: 3, tx: s.x + Math.sin(a) * sp.shy * 2, tz: s.z + Math.cos(a) * sp.shy * 2 };
+  }
+  return s;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Modèles
 
@@ -212,6 +227,8 @@ export interface Fauna {
   boostFish(on: boolean): void;
   /** Ombre du poisson qui va sauter (mission de pêche), ou null. */
   fishShadow(): { x: number; z: number } | null;
+  /** Cri du joueur : les farouches à moins de `range` m s'enfuient ; `dogs` : les chiens accourent (sifflet). */
+  call(p: { x: number; z: number }, range: number, dogs: boolean): void;
   readonly animals: CritterState[];
 }
 
@@ -406,6 +423,11 @@ export function buildFauna(
         if (r.sp.id === id) out.push({ x: animals[i].x, y: g(animals[i].x, animals[i].z), z: animals[i].z });
       });
       return out;
+    },
+    call(p, range, dogs) {
+      rigs.forEach((r, i) => {
+        animals[i] = hearCall(animals[i], r.sp, p, range, dogs);
+      });
     },
     fish() {
       return fish && fish.t > 0 && fish.m.visible ? { x: fish.m.position.x, y: fish.m.position.y, z: fish.m.position.z } : null;

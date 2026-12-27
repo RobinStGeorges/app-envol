@@ -14,6 +14,10 @@ export interface Controls {
   hover?: boolean;
   /** Se poser / repartir (l'appui bascule). Araignée : tirer / lâcher le fil. */
   land?: boolean;
+  /** Saisir / lâcher un objet (à l'appui). */
+  act?: boolean;
+  /** Crier, chanter, siffler (à l'appui). */
+  call?: boolean;
   /** Araignée : direction visée par le fil (remplie par le moteur d'après la caméra). */
   aim?: [number, number, number];
   /** Vue libre, vitesse de rotation -1..1 : [droite, haut] (joystick de droite, stick droit de la manette). */
@@ -72,8 +76,8 @@ const btn = (p: PadLike, i: number) => !!p.buttons[i]?.pressed || (p.buttons[i]?
 
 // ---------- Association des touches ----------
 
-export type Action = 'left' | 'right' | 'up' | 'down' | 'flap' | 'hover' | 'land' | 'pause';
-export const ACTIONS: readonly Action[] = ['left', 'right', 'up', 'down', 'flap', 'hover', 'land', 'pause'];
+export type Action = 'left' | 'right' | 'up' | 'down' | 'flap' | 'hover' | 'land' | 'act' | 'call' | 'pause';
+export const ACTIONS: readonly Action[] = ['left', 'right', 'up', 'down', 'flap', 'hover', 'land', 'act', 'call', 'pause'];
 export const ACTION_LABELS: Record<Action, string> = {
   left: 'Virer à gauche',
   right: 'Virer à droite',
@@ -82,6 +86,8 @@ export const ACTION_LABELS: Record<Action, string> = {
   flap: 'Battre des ailes',
   hover: 'Sur place (colibri) / freiner',
   land: 'Se poser / repartir (araignée : tirer / lâcher le fil, aussi au clic droit)',
+  act: 'Saisir / lâcher',
+  call: 'Crier (chanter, miauler, siffler…)',
   pause: 'Pause',
 };
 /** Nombre d'emplacements par action (touche principale + secondaire). */
@@ -105,6 +111,8 @@ export const DEFAULT_BINDINGS: Bindings = {
     flap: ['Space'],
     hover: ['ShiftLeft', 'ShiftRight'],
     land: ['ControlLeft', 'ControlRight'],
+    act: ['KeyE'],
+    call: ['KeyF'],
     pause: ['KeyP'],
   },
   pad: {
@@ -115,6 +123,8 @@ export const DEFAULT_BINDINGS: Bindings = {
     flap: [XBOX.A, XBOX.RT],
     hover: [XBOX.LB],
     land: [XBOX.B],
+    act: [XBOX.X],
+    call: [XBOX.Y],
     pause: [XBOX.MENU],
   },
   stick: 'left',
@@ -150,8 +160,11 @@ export function parseBindings(raw: unknown): Bindings {
     const out = {} as Record<Action, T[]>;
     for (const a of ACTIONS) {
       const v = t[a];
-      out[a] = Array.isArray(v) ? v.filter(ok).slice(0, SLOTS) : [...def[a]];
+      if (Array.isArray(v)) out[a] = v.filter(ok).slice(0, SLOTS);
     }
+    // Action absente (réglages enregistrés avant son ajout) : touche par défaut, sauf si elle sert déjà ailleurs.
+    const used = new Set(Object.values(out).flat());
+    for (const a of ACTIONS) out[a] ??= def[a].filter((v) => !used.has(v));
     return out;
   };
   return {
@@ -178,7 +191,7 @@ export function readGamepad(pad: PadLike | null | undefined, invertY = false, b:
   if (any('up')) climb = 1;
   if (any('down')) climb = -1;
   if (invertY) climb = -climb;
-  const out: Controls = { turn, climb, flap: any('flap'), hover: any('hover'), land: any('land') };
+  const out: Controls = { turn, climb, flap: any('flap'), hover: any('hover'), land: any('land'), act: any('act'), call: any('call') };
   // L'autre stick tourne la vue.
   const lx = deadzone(pad.axes[2 - ax] ?? 0);
   const ly = -deadzone(pad.axes[3 - ax] ?? 0);
@@ -212,7 +225,7 @@ export function readKeyboard(keys: ReadonlySet<string>, invertY = false, b: Bind
   const turn = (has('right') ? 1 : 0) - (has('left') ? 1 : 0);
   let climb = (has('up') ? 1 : 0) - (has('down') ? 1 : 0);
   if (invertY) climb = -climb;
-  return { turn, climb, flap: has('flap'), hover: has('hover'), land: has('land') };
+  return { turn, climb, flap: has('flap'), hover: has('hover'), land: has('land'), act: has('act'), call: has('call') };
 }
 
 // ---------- Joystick tactile ----------
@@ -287,6 +300,8 @@ export function mergeControls(...list: Controls[]): Controls {
   let flap = false;
   let hover = false;
   let land = false;
+  let act = false;
+  let call = false;
   let lx = 0, ly = 0, dx = 0, dy = 0;
   for (const c of list) {
     if (Math.abs(c.turn) > Math.abs(turn)) turn = c.turn;
@@ -294,6 +309,8 @@ export function mergeControls(...list: Controls[]): Controls {
     flap ||= c.flap;
     hover ||= !!c.hover;
     land ||= !!c.land;
+    act ||= !!c.act;
+    call ||= !!c.call;
     if (c.look) {
       if (Math.abs(c.look[0]) > Math.abs(lx)) lx = c.look[0];
       if (Math.abs(c.look[1]) > Math.abs(ly)) ly = c.look[1];
@@ -303,7 +320,7 @@ export function mergeControls(...list: Controls[]): Controls {
       dy += c.lookDelta[1];
     }
   }
-  const out: Controls = { turn: clamp1(turn), climb: clamp1(climb), flap, hover, land };
+  const out: Controls = { turn: clamp1(turn), climb: clamp1(climb), flap, hover, land, act, call };
   if (lx || ly) out.look = [clamp1(lx), clamp1(ly)];
   if (dx || dy) out.lookDelta = [dx, dy];
   return out;

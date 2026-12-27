@@ -21,6 +21,8 @@
   import type { AudioSettings, CameraSettings, MondeSettings, Resolution, SpeedSettings } from './settings';
   import { startAmbiance, type Ambiance } from '../game/ambiance';
   import { canPlay, missionsFor, NEED_LABEL, type MissionStatus } from '../game/missions';
+  import type { PriseHint } from '../game/prises';
+  import { criOf } from '../game/cris';
   import { formatTime, loadRecords, saveRecords, withSuccess } from './missions';
 
   let {
@@ -77,7 +79,7 @@
     toastTimer = window.setTimeout(() => (toast = ''), 2200);
   }
   // Nom de la touche (ou du bouton) associé à une action, pour les aides à l'écran.
-  const keyFor = (a: 'up' | 'down' | 'flap' | 'land' | 'hover') => {
+  const keyFor = (a: 'up' | 'down' | 'flap' | 'land' | 'hover' | 'act' | 'call') => {
     if (padConnected) {
       const b = settings.bindings.pad[a][0];
       return b !== undefined ? padLabel(b) : '—';
@@ -148,6 +150,14 @@
     if (mode === 'landing') return 'Atterrissage…';
     return '';
   });
+  // Saisir / lâcher : ce qui est à portée ou déjà porté (moteur).
+  let prise = $state<PriseHint>({ near: null, held: null, count: 0, capacity: 1 });
+  const grab = $derived(prise.near ? 'saisir' : prise.held ? 'lacher' : null);
+  const priseText = $derived(
+    prise.near ? `Saisir ${prise.near}` : prise.held ? (prise.capacity > 1 ? `Sac : ${prise.count}/${prise.capacity} · lâcher ${prise.held}` : `Lâcher ${prise.held}`) : '',
+  );
+  // svelte-ignore state_referenced_locally
+  const cry = criOf(bird.id)?.label ?? '';
   let slowCount = 0;
   // Chat : rappel des commandes les premières secondes.
   let walkHint = $state(true);
@@ -251,6 +261,8 @@
       hub.setTouchFlap(false);
       hub.setTouchHover(false);
       hub.setTouchLand(false);
+      hub.setTouchAct(false);
+      hub.setTouchCall(false);
     }
     if (p) engine?.pause();
     else engine?.resume();
@@ -311,6 +323,7 @@
       onMission,
       onSfx: (e) => ambiance?.sfx(e),
       onAim: (p) => (aim = p),
+      onPrise: (h) => (prise = h),
       onHum: (l) => ambiance?.setHum(l),
       onCharge: (l) => {
         charge = l;
@@ -518,6 +531,10 @@
         onlook={(v) => hub.setTouchLook(v)}
         perched={mode === 'perched'}
         {charge}
+        {grab}
+        {cry}
+        onact={(on) => hub.setTouchAct(on)}
+        oncall={(on) => hub.setTouchCall(on)}
         onstick={(c) => hub.setTouch(c)}
         onflap={(on) => hub.setTouchFlap(on)}
         onhover={(on) => hub.setTouchHover(on)}
@@ -531,6 +548,13 @@
         <button class="fc-btn" onclick={() => onstandard?.()}>{realistic ? 'Qualité normale' : 'Qualité basse'}</button>
         <button class="fc-btn" aria-label="Fermer" onclick={() => ((slow = false), (slowCount = -1000))}><Icon nom="fermer" /></button>
       </div>
+    {/if}
+
+    {#if priseText && !paused && !loading && !success}
+      <p class="prise" class:avec-aide={!!(hint || toast)} role="status">
+        {#if !coarse || padConnected}<kbd>{keyFor('act')}</kbd>{/if}
+        {priseText}
+      </p>
     {/if}
 
     {#if (hint || toast) && !paused && !loading && !success}
@@ -904,11 +928,39 @@
   .slow .fc-btn {
     min-height: 44px;
   }
-  .mode-hint {
+  .prise {
     position: absolute;
     left: 50%;
     bottom: max(1.2rem, env(safe-area-inset-bottom));
     transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0.4rem 0.9rem;
+    color: var(--ev-encre);
+    background: rgba(255, 182, 72, 0.92);
+    border-radius: 999px;
+    font-weight: 700;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .prise.avec-aide {
+    bottom: calc(max(1.2rem, env(safe-area-inset-bottom)) + 5.6rem);
+  }
+  .prise kbd {
+    padding: 0.05rem 0.5rem;
+    font: inherit;
+    color: var(--ev-creme);
+    background: var(--ev-encre);
+    border-radius: 6px;
+  }
+  .mode-hint {
+    position: absolute;
+    left: 50%;
+    bottom: max(1.2rem, env(safe-area-inset-bottom));
+    /* `translate` et pas `transform` : l'animation ev-fondu remplace `transform` et décalait la bulle à droite. */
+    translate: -50% 0;
     max-width: min(90vw, 640px);
     margin: 0;
     padding: 0.45rem 1rem;

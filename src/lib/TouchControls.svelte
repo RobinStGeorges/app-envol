@@ -13,6 +13,10 @@
     climber = false,
     perched = false,
     charge = 0,
+    grab = null,
+    cry = '',
+    onact,
+    oncall,
     onstick,
     onflap,
     onhover,
@@ -30,6 +34,12 @@
     perched?: boolean;
     /** Humains : saut chargé en cours (0..1), anneau autour du bouton « sauter ». */
     charge?: number;
+    /** Bouton « saisir » ou « lâcher », ou rien à saisir. */
+    grab?: 'saisir' | 'lacher' | null;
+    /** Nom du cri (« Miauler »), vide pour un animal muet. */
+    cry?: string;
+    onact?: (on: boolean) => void;
+    oncall?: (on: boolean) => void;
     onstick: (c: Controls) => void;
     onflap: (on: boolean) => void;
     onhover?: (on: boolean) => void;
@@ -161,6 +171,8 @@
 </button>
 
 <div class="extra">
+  {#if cry}{@render tap('crier', cry, oncall, false)}{/if}
+  {#if grab}{@render tap(grab, grab === 'saisir' ? 'Saisir' : 'Lâcher', onact, true)}{/if}
   {#if climber}
   <button
     class="small-btn web"
@@ -214,6 +226,24 @@
     </button>
   {/if}
 </div>
+
+{#snippet tap(nom: 'saisir' | 'lacher' | 'crier', label: string, press: ((on: boolean) => void) | undefined, vif: boolean)}
+  <button
+    class="small-btn"
+    class:on={vif}
+    aria-label={label}
+    onpointerdown={(e) => {
+      e.preventDefault();
+      press?.(true);
+    }}
+    onpointerup={() => press?.(false)}
+    onpointercancel={() => press?.(false)}
+    onpointerleave={() => press?.(false)}
+    oncontextmenu={(e) => e.preventDefault()}
+  >
+    <Icon {nom} taille="28px" />
+  </button>
+{/snippet}
 
 <style>
   .extra {
