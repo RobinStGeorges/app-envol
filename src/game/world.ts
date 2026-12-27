@@ -209,7 +209,9 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
       ? d.id === 'montagne'
         ? 128
         : 96
-      : 192; // plus fin en mode réaliste (lissé), et pour les reliefs de montagne
+      : d.id === 'montagne'
+        ? 320
+        : 192; // plus fin en mode réaliste (lissé), et pour les reliefs de montagne
   const geo = track(new THREE.PlaneGeometry(size, size, seg, seg));
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -284,7 +286,7 @@ export function buildWorld(scene: THREE.Scene, d: DecorSpec, opts: BuildOptions 
     }
     starGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     const starMat = track(new THREE.PointsMaterial({ color: '#ffffff', size: 2, sizeAttenuation: false, fog: false }));
-    scene.add(new THREE.Points(starGeo, starMat));
+    if (opts.props) scene.add(new THREE.Points(starGeo, starMat)); // en mode réaliste, le ciel a les siennes
   }
 
   return {

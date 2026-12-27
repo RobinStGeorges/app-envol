@@ -194,7 +194,7 @@ export function buildSky(
   const stars = new THREE.Points(starGeo, starMat);
   stars.frustumCulled = false;
   stars.renderOrder = -8;
-  scene.add(stars);
+  if (lights) scene.add(stars); // en mode réaliste, le ciel a les siennes (atmosphere.ts)
 
   // Pluie : traits qui tombent dans une boîte autour de la caméra.
   const nRain = opts.mobile ? 500 : 1100;

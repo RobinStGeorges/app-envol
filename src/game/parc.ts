@@ -415,11 +415,9 @@ export function buildParc(
     ['banc', bancGeometry],
     ['lampadaire', lampadaireGeometry],
     ['fleurs', fleursGeometry],
-    ['buisson', buissonGeometry],
-    ['saule', sauleGeometry],
   ];
-  // Arbres : en mode réaliste, les arbres réalistes (world.ts → placements) les remplacent.
-  if (!opts.realistic) kinds.push(['arbre', arbreGeometry], ['sapin', sapinGeometry]);
+  // Arbres, saules et buissons : en mode réaliste, de vrais arbres les remplacent (realiste.ts).
+  if (!opts.realistic) kinds.push(['buisson', buissonGeometry], ['saule', sauleGeometry], ['arbre', arbreGeometry], ['sapin', sapinGeometry]);
   for (const [kind, make] of kinds) {
     const list = props.filter((p) => p.kind === kind);
     if (!list.length) continue;
