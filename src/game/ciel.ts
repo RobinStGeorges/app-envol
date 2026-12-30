@@ -13,7 +13,7 @@ export const DAY_LENGTH = 20 * 60;
 export const DEFAULT_TIME = 0.42;
 
 export type Weather = 'clair' | 'voile' | 'nuageux' | 'brume' | 'pluie';
-const WEATHER: Record<Weather, { overcast: number; fog: number; rain: number }> = {
+export const WEATHER: Record<Weather, { overcast: number; fog: number; rain: number }> = {
   clair: { overcast: 0, fog: 1, rain: 0 },
   voile: { overcast: 0.3, fog: 0.85, rain: 0 },
   nuageux: { overcast: 0.62, fog: 0.75, rain: 0 },

@@ -29,6 +29,7 @@
     saisir: '<path d="M12 3.5v6"/><path d="M12 9.5c-3.6 0-5.6 2.4-5.6 5.4 0 1.7.7 3.1 1.9 4.1M12 9.5c3.6 0 5.6 2.4 5.6 5.4 0 1.7-.7 3.1-1.9 4.1M12 9.5v8"/>',
     lacher: '<path d="M7 4c0 3 2 4.6 5 4.6S17 7 17 4"/><path d="M12 11.5v5M9.6 14.2 12 16.6l2.4-2.4"/><path d="M6 20.5h12"/>',
     crier: '<path d="M4 9.5 11 12l-7 2.5"/><path d="M14 9a4.2 4.2 0 0 1 0 6M17 6.5a7.8 7.8 0 0 1 0 11"/>',
+    micro: '<rect x="9" y="3.5" width="6" height="10.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.8M9 20.8h6"/>',
     saut: '<path d="M4 20c1.6-6.2 4.8-9.6 8-9.6s6.4 3.4 8 9.6"/><path d="M12 10.4V3.6M9 6.4 12 3.6l3 2.8"/>',
   } as const;
   export type NomIcone = keyof typeof ICONES;

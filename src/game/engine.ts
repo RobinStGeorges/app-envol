@@ -9,17 +9,17 @@ import { addCaustics, caustics } from './caustiques';
 import { buildRays } from './rayons';
 import type { BirdSpec, DecorSpec } from '../lib/catalog';
 import type { Controls } from '../lib/controls';
-import { buildBird, type BirdModel } from './bird';
+import { buildBird } from './bird';
 import { chargeLevel, CHARGE_PLANT, initialState, step, WALK, type FlightState } from './flight';
 import { createJumpFx, type JumpFx } from './sautFx';
 import { buildWorld, type WorldInfo } from './world';
 import { buildThermalVisuals, liftAt, thermalsFor } from './thermiques';
-import { buildSky, SkyClock, type SkyState } from './ciel';
+import { buildSky, SkyClock, WEATHER, type SkyState, type Weather } from './ciel';
 import { buildWildBirds } from './oiseauxSauvages';
 import { buildFauna } from './faune';
 import { sfxStep } from './bruitages';
 import { MISSIONS, type MissionStatus, type MissionTracker } from './missions';
-import { buildSpider, type SpiderModel, type V3 } from './araignee';
+import { buildSpider, type V3 } from './araignee';
 import { buildFish } from './poisson';
 import { buildSeabed, reefEntrance } from './fondsMarins';
 import { buildVisionLights, createVisionPass, nightVisionLevel } from './visionNocturne';
@@ -30,6 +30,9 @@ import type { Sfx } from './ambiance';
 import { BREAK_SPEED, canCarry, freeItems, makeItem, Prises, scatter, type PriseHint } from './prises';
 import { criLength, criOf } from './cris';
 import { mulberry32 } from './terrain';
+import { Compagnons, type PlayerModel } from './compagnons';
+import { Phase, type CielPartage, type EtatRecu } from '../famille/etat';
+import type { Voisin } from '../famille/salon';
 
 export interface EngineOptions {
   canvas: HTMLCanvasElement;
@@ -70,6 +73,19 @@ export interface EngineOptions {
   onSky?: (s: SkyState) => void;
   /** Araignée : point visé par le fil, en fraction de l'écran (0..1 depuis le haut à gauche), null s'il n'y a rien à viser. */
   onAim?: (p: { x: number; y: number } | null) => void;
+  /** Vol en famille : les autres joueurs de la carte (salon.ts) et ce qu'on leur envoie. */
+  famille?: {
+    /** Joueurs déjà sur la carte à notre arrivée : on part un peu à côté d'eux. */
+    dejaLa(): number;
+    /** Calque HTML des étiquettes (prénom, distance). */
+    labels: HTMLElement;
+    autres(): { v: Voisin; e: EtatRecu | null }[];
+    /** Heure et météo du joueur arrivé le premier, à suivre (null : c'est nous, ou personne). */
+    ciel(): CielPartage | null;
+    /** Notre animal, à chaque image (phase d'animation déroulée). */
+    moi(s: FlightState, flapping: boolean, ciel: CielPartage): void;
+    onDistance(id: string, d: number): void;
+  };
   /** Facultatif : reçoit l'état à chaque image (HUD, sons, vibrations…). */
   onFrame?: (s: FlightState, aboveGround: number) => void;
 }
@@ -232,6 +248,46 @@ export function setupShadows(
   };
 }
 
+/** Rayon de collision (m) : fixe la hauteur du modèle au-dessus de ses pieds. */
+export function bodyRadius(b: BirdSpec): number {
+  return b.human ? 0.15 * (b.height ?? 1.8) : b.climber ? 0.009 : cameraFor(b.wingspan).radius;
+}
+
+/** Modèle d'un animal joué (le nôtre ou celui d'un membre de la famille) : fichier Blender, sinon version en code. */
+export async function loadPlayerModel(spec: BirdSpec, detail: 'pc' | 'mobile'): Promise<PlayerModel> {
+  const radius = bodyRadius(spec);
+  const url = assetUrl(`oiseaux/${spec.model}-${detail}.glb`);
+  if (spec.human) {
+    // Modèle Blender (texture peinte, squelette) ; à défaut (hors ligne, fichier absent), la version construite en code.
+    try {
+      if (!spec.model) throw new Error('pas de modèle');
+      const { loadGltfHuman } = await import('./gltfHumain');
+      return { bird: await loadGltfHuman(spec, url, { radius }), spider: null };
+    } catch {
+      const { buildHuman } = await import('./humain');
+      return { bird: buildHuman(spec, radius), spider: null };
+    }
+  }
+  if (spec.climber) {
+    const sm = buildSpider(spec.wingspan);
+    return { bird: { root: sm.root, animate: () => {}, dispose: () => sm.dispose() }, spider: sm };
+  }
+  if (spec.walker) {
+    // Animal terrestre (chat) : modèle Blender + fourrure en coques, pas d'oiseau de secours.
+    const { loadGltfChat } = await import('./gltfChat');
+    return { bird: await loadGltfChat(spec, url, { radius, detail }), spider: null };
+  }
+  if (spec.model) {
+    try {
+      const { loadGltfBird } = await import('./gltfBird');
+      return { bird: await loadGltfBird(spec, url), spider: null };
+    } catch (e) {
+      console.warn('Modèle détaillé indisponible, oiseau simplifié utilisé', e);
+    }
+  }
+  return { bird: spec.swimmer === 'poisson' ? buildFish(spec.length ?? 0.16) : buildBird(spec), spider: null };
+}
+
 export async function startEngine(o: EngineOptions): Promise<Engine> {
   const scene = new THREE.Scene();
   // Carte au style de la charte (tranche verticale : la maison) : jamais le mode réaliste, ses trois qualités à elle.
@@ -296,43 +352,10 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   applyCamera(o.camera);
   const camera = new THREE.PerspectiveCamera(cam.fov, 1, cam.near, 2000);
   // Oiseau : modèle détaillé (Blender) s'il existe, sinon oiseau construit en code.
-  let bird: BirdModel;
-  let spider: SpiderModel | null = null;
-  if (human) {
-    // Modèle Blender (texture peinte, squelette) ; à défaut (hors ligne, fichier absent), la version construite en code.
-    try {
-      if (!o.bird.model) throw new Error('pas de modèle');
-      const { loadGltfHuman } = await import('./gltfHumain');
-      bird = await loadGltfHuman(o.bird, assetUrl(`oiseaux/${o.bird.model}-${o.detail ?? 'pc'}.glb`), { radius: cam.radius });
-    } catch {
-      const { buildHuman } = await import('./humain');
-      bird = buildHuman(o.bird, cam.radius);
-    }
-  } else if (climber) {
-    const sm = buildSpider(o.bird.wingspan);
-    spider = sm;
-    bird = { root: sm.root, animate: () => {}, dispose: () => sm.dispose() };
-    scene.add(sm.web);
-  } else if (o.bird.walker) {
-    // Animal terrestre (chat) : modèle Blender + fourrure en coques, pas d'oiseau de secours.
-    const { loadGltfChat } = await import('./gltfChat');
-    bird = await loadGltfChat(o.bird, assetUrl(`oiseaux/${o.bird.model}-${o.detail ?? 'pc'}.glb`), {
-      radius: cam.radius,
-      detail: o.detail ?? 'pc',
-    });
-  } else if (o.bird.swimmer === 'poisson') bird = buildFish(o.bird.length ?? 0.16);
-  else bird = buildBird(o.bird);
-  if (o.bird.model && !o.bird.walker) {
-    try {
-      const { loadGltfBird } = await import('./gltfBird');
-      const url = assetUrl(`oiseaux/${o.bird.model}-${o.detail ?? 'pc'}.glb`);
-      const detailed = await loadGltfBird(o.bird, url);
-      bird.dispose();
-      bird = detailed;
-    } catch (e) {
-      console.warn('Modèle détaillé indisponible, oiseau simplifié utilisé', e);
-    }
-  }
+  const own = await loadPlayerModel(o.bird, o.detail ?? 'pc');
+  const bird = own.bird;
+  const spider = own.spider;
+  if (spider) scene.add(spider.web);
   bird.root.rotation.order = 'YXZ';
   // Charte : l'animal joué prend l'ombrage de la carte, avec un liseré bien visible à contre-jour.
   world.adopt?.(bird.root, { rim: 1 });
@@ -580,7 +603,19 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     const plumage = ['back', 'belly', 'wings', 'head', 'chest', 'tail', 'wingBar', 'face'].map((k) => col[k]).filter((c): c is string => !!c);
     world.setPlayer?.({ wingspan: o.bird.wingspan, cruise: params.cruise, colors: plumage });
   }
-  const sp = world.spawn;
+  // À plusieurs : côte à côte au départ, pas l'un dans l'autre.
+  const sp = { ...world.spawn };
+  for (let k = 1, left = o.famille?.dejaLa() ?? 0; left > 0 && k <= 12; k++) {
+    const side = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (1 + o.bird.wingspan);
+    const x = world.spawn.x + Math.cos(sp.yaw) * side;
+    const z = world.spawn.z - Math.sin(sp.yaw) * side;
+    const y = groundAt(x, z);
+    if (world.wet?.(x, z) !== world.wet?.(world.spawn.x, world.spawn.z) || Math.abs(y - groundAt(world.spawn.x, world.spawn.z)) > 1) continue;
+    if (colliders?.blocked({ x, y: y + (o.bird.walker ? 0.9 : world.spawn.above || cam.spawnAbove), z }, 0.4)) continue;
+    sp.x = x;
+    sp.z = z;
+    left--;
+  }
   let state: FlightState = {
     ...initialState(0),
     x: sp.x,
@@ -761,6 +796,23 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   ro.observe(o.canvas);
   resize();
 
+  const phase = new Phase();
+  const compagnons = o.famille
+    ? new Compagnons({
+        scene,
+        labels: o.famille.labels,
+        load: (spec) => loadPlayerModel(spec, o.detail ?? 'pc'),
+        prepare: (root) => {
+          world.adopt?.(root, { rim: 1 });
+          shadows?.flag(root);
+          fx?.adopt(root);
+          // Programmes graphiques préparés à l'avance : pas de saccade quand quelqu'un arrive.
+          return renderer.compileAsync(root, camera, scene);
+        },
+        onDistance: o.famille.onDistance,
+      })
+    : null;
+
   let paused = false;
   let raf = 0;
   let last = performance.now();
@@ -920,7 +972,17 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       // Heure et météo : la carte de nuit garde ses lumières (seule la météo y joue).
       windTime.value += dt;
       waterTime.value += dt;
-      sky = clock.update(dt);
+      const partage = o.famille?.ciel();
+      if (partage && !night && clock.force === null) {
+        // Même heure et même temps pour toute la famille.
+        if (clock.cycle) clock.time = partage.time;
+        if (clock.weather && partage.from in WEATHER && partage.to in WEATHER) {
+          clock.from = partage.from as Weather;
+          clock.to = partage.to as Weather;
+          clock.k = partage.k;
+        }
+      }
+      sky = clock.update(partage ? 0 : dt);
       caustics.uCausticTime.value += dt;
       caustics.uCausticStrength.value = (night ? 0.1 : 0.45 * Math.max(0, sky.daylight)) * (1 - 0.6 * sky.overcast);
       const shown: SkyState = night ? { ...sky, daylight: 1, warmth: 0, fixedSun: true } : { ...sky, fixedSun: !clock.cycle };
@@ -1022,7 +1084,14 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       }
       fx?.update(dt, state);
       // Sous l'eau, l'écran affiche la profondeur (négative) plutôt que la hauteur au-dessus du fond.
+      if (o.famille)
+        o.famille.moi({ ...state, flapPhase: phase.suivre(state.flapPhase, state.mode === 'walk') }, c.flap || (!!c.hover && !o.bird.canHover), { time: clock.time, from: clock.from, to: clock.to, k: clock.k });
       o.onFrame?.(state, state.mode === 'swim' ? state.y : state.y - groundAt(state.x, state.z));
+    }
+    // Les autres bougent aussi pendant notre pause.
+    if (compagnons) {
+      camera.updateMatrixWorld();
+      compagnons.update(dt, o.famille!.autres(), state, camera, renderer);
     }
     if (visionChain && visionLevel > 0.01) visionChain.render(dt);
     else if (fx) fx.render(dt);
@@ -1199,6 +1268,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
       fx?.dispose();
       jumpFx?.dispose();
       mission?.dispose();
+      compagnons?.dispose();
       living.forEach((d) => d.dispose());
       visionChain?.dispose();
       visionLights?.dispose();

@@ -23,12 +23,16 @@
   import { canPlay, missionsFor, NEED_LABEL, type MissionStatus } from '../game/missions';
   import type { PriseHint } from '../game/prises';
   import { criOf } from '../game/cris';
+  import { ouvrirSalon, type Salon, type Voisin } from '../famille/salon';
+  import { enumerer, type Famille } from '../famille/presence';
+  import { messageMicro, Parole, volumeVoix } from '../famille/voix';
   import { formatTime, loadRecords, saveRecords, withSuccess } from './missions';
 
   let {
     bird,
     decor,
     settings,
+    famille,
     onexit,
     oncalibrate,
     onstandard,
@@ -44,6 +48,8 @@
     bird: BirdSpec;
     decor: DecorSpec;
     settings: Settings;
+    /** Vol en famille : présences et mise en relation (absent hors connexion au portail). */
+    famille?: Famille;
     onexit: () => void;
     oncalibrate?: (neutral: { beta: number; gamma: number }) => void;
     /** Repasser en graphismes standard (proposé si le PC n'arrive pas à suivre). */
@@ -73,10 +79,10 @@
   let mode = $state<FlightMode>('fly');
   let toast = $state('');
   let toastTimer = 0;
-  function showToast(t: string) {
+  function showToast(t: string, ms = 2200) {
     toast = t;
     clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => (toast = ''), 2200);
+    toastTimer = window.setTimeout(() => (toast = ''), ms);
   }
   // Nom de la touche (ou du bouton) associé à une action, pour les aides à l'écran.
   const keyFor = (a: 'up' | 'down' | 'flap' | 'land' | 'hover' | 'act' | 'call') => {
@@ -205,7 +211,70 @@
     lastHover = !!c.hover;
     if (c.flap && !lastFlap && settings.vibrate && coarse) navigator.vibrate?.(12);
     lastFlap = c.flap;
+    // Quelqu'un est là : la touche du cri ouvre le micro.
+    if (presents.length || micro) {
+      const on = parole.lire(!!c.call && presents.length > 0, performance.now()) && presents.length > 0;
+      if (on !== micro) reglerMicro(on);
+      c.call = false;
+    }
     return c;
+  }
+
+  // ---------- En famille : les autres joueurs de la carte, et la voix ----------
+  let salon: Salon | null = null;
+  let labels: HTMLElement;
+  const parole = new Parole();
+  let voisins = $state.raw<Voisin[]>([]);
+  const presents = $derived(voisins.filter((v) => v.lien === 'ouvert'));
+  let micro = $state(false);
+  const noms = $derived(enumerer(presents.map((v) => v.name)));
+  const connus = new Set<string>();
+  const rates = new Set<string>();
+  function onVoisins(l: Voisin[]) {
+    for (const v of l) {
+      if (v.lien === 'ouvert' && !connus.has(v.id)) {
+        connus.add(v.id);
+        showToast(`${v.name} est sur la carte !`);
+      }
+      if (v.lien === 'echec' && !rates.has(v.id)) {
+        rates.add(v.id);
+        showToast(`${v.name} est ici, mais vos réseaux bloquent la liaison. Essayez sur le même Wi-Fi.`, 6000);
+      }
+    }
+    for (const v of voisins) if (connus.has(v.id) && !l.some((x) => x.id === v.id)) connus.delete(v.id), showToast(`${v.name} a quitté la carte`);
+    voisins = l;
+    if (!l.some((v) => v.lien === 'ouvert')) fermerMicro();
+  }
+  function reglerMicro(on: boolean) {
+    micro = on;
+    if (!salon) return;
+    // Première fois : la question du navigateur interrompt l'appui, le micro reste donc ouvert ensuite.
+    if (on && !salon.microAccorde) parole.garder();
+    salon.parler(on).catch((e) => {
+      parole.fermer();
+      micro = false;
+      showToast(messageMicro(e), 5000);
+    });
+  }
+  function fermerMicro() {
+    parole.fermer();
+    if (micro) reglerMicro(false);
+  }
+  function ouvrirFamille() {
+    if (!famille || typeof RTCPeerConnection === 'undefined') return undefined;
+    const s = (salon = ouvrirSalon({ famille, bird: bird.id, decor: decor.id, onChange: onVoisins }));
+    return {
+      dejaLa: () => s.voisins().filter((v) => v.id < s.id).length,
+      labels,
+      autres: () => voisins.map((v) => ({ v, e: s.lire(v.id, performance.now()) })),
+      ciel: () => {
+        // Les identifiants commencent par l'heure d'arrivée : le premier arrivé donne l'heure et la météo.
+        const chef = presents.reduce<Voisin | null>((a, v) => (!v.pause && v.id < (a?.id ?? s.id) ? v : a), null);
+        return chef ? (s.lire(chef.id, performance.now())?.ciel ?? null) : null;
+      },
+      moi: (st: import('../game/flight').FlightState, flapping: boolean, ciel: import('../famille/etat').CielPartage) => s.moi({ s: st, flapping, ciel }),
+      onDistance: (id: string, d: number) => s.volume(id, settings.audio.muted ? 0 : volumeVoix(d)),
+    };
   }
 
   // ---------- Missions ----------
@@ -248,6 +317,8 @@
 
   function setPaused(p: boolean) {
     paused = p;
+    salon?.pause(p);
+    if (p) fermerMicro();
     ambiance?.setPaused(p);
     if (!p) {
       pauseTab = 'partie';
@@ -308,6 +379,7 @@
       console.warn('Ambiance sonore indisponible', e);
     }
     startEngine({
+      famille: ouvrirFamille(),
       canvas,
       bird,
       decor,
@@ -413,6 +485,8 @@
       window.removeEventListener('resize', checkOrient);
       document.removeEventListener('visibilitychange', onVis);
       hub.dispose();
+      salon?.fermer();
+      salon = null;
       ambiance?.dispose();
       ambiance = null;
       engine?.dispose();
@@ -432,6 +506,7 @@
 
 <div class="fly">
   <canvas bind:this={canvas}></canvas>
+  <div class="compagnons" class:cache={paused || loading} bind:this={labels} aria-hidden="true"></div>
   {#if underwater}<div class="sous-eau" aria-hidden="true"></div>{/if}
   {#if aim && !paused && !loading}<div class="viseur" aria-hidden="true" style:left="{aim.x * 100}%" style:top="{aim.y * 100}%"></div>{/if}
 
@@ -450,6 +525,14 @@
       {/if}
       <span class="pill">{bird.name} · {altText} m</span>
     </div>
+
+    {#if presents.length && !paused && !loading && !success}
+      <p class="voix" class:ouvert={micro} role="status">
+        <Icon nom="micro" />
+        {#if !coarse || padConnected}<kbd>{keyFor('call')}</kbd>{/if}
+        {micro ? `${noms} t’entend${presents.length > 1 ? 'ent' : ''}` : `Parler à ${noms}`}
+      </p>
+    {/if}
 
     {#if charge > 0 && !paused && !(coarse && !padConnected)}
       <div class="jauge" class:pret={charge > 0.97} role="status" aria-label="Saut chargé : {Math.round(charge * 100)} %">
@@ -533,6 +616,7 @@
         {charge}
         {grab}
         {cry}
+        parler={presents.length ? (micro ? 'ouvert' : 'ferme') : null}
         onact={(on) => hub.setTouchAct(on)}
         oncall={(on) => hub.setTouchCall(on)}
         onstick={(c) => hub.setTouch(c)}
@@ -573,6 +657,7 @@
         initialTab={pauseTab}
         {coarse}
         {padConnected}
+        famille={!!famille}
         {baseFov}
         {missions}
         {records}
@@ -609,6 +694,74 @@
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
+  }
+  .compagnons {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .compagnons.cache {
+    visibility: hidden;
+    opacity: 0;
+  }
+  .compagnons :global(.compagnon) {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.15rem 0.6rem;
+    color: var(--ev-encre);
+    white-space: nowrap;
+    font-size: 0.85rem;
+    background: rgba(255, 247, 234, 0.8);
+    border-radius: 999px;
+    box-shadow: 0 2px 8px rgba(44, 49, 80, 0.25);
+    will-change: transform;
+  }
+  .compagnons :global(.compagnon.parle) {
+    background: var(--ev-accent);
+    box-shadow: 0 0 0 4px rgba(255, 182, 72, 0.45);
+  }
+  .compagnons :global(.dist:empty),
+  .compagnons :global(.fleche) {
+    display: none;
+  }
+  .compagnons :global(.bord .fleche) {
+    display: block;
+    border: 6px solid transparent;
+    border-left: 10px solid var(--ev-encre);
+    border-right-width: 0;
+  }
+  .voix {
+    position: absolute;
+    top: calc(max(0.6rem, env(safe-area-inset-top)) + 3.5rem);
+    left: max(0.6rem, env(safe-area-inset-left));
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    max-width: 42vw;
+    margin: 0;
+    padding: 0.3rem 0.8rem 0.3rem 0.55rem;
+    color: var(--ev-encre);
+    font-size: 0.9rem;
+    font-weight: 700;
+    background: rgba(255, 247, 234, 0.72);
+    border-radius: 999px;
+    box-shadow: 0 4px 14px rgba(44, 49, 80, 0.15);
+    pointer-events: none;
+  }
+  .voix.ouvert {
+    background: var(--ev-accent);
+  }
+  .voix kbd {
+    padding: 0.05rem 0.5rem;
+    font: inherit;
+    color: var(--ev-creme);
+    background: var(--ev-encre);
+    border-radius: 6px;
   }
   .viseur {
     position: absolute;

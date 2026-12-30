@@ -85,6 +85,7 @@ export function createInputHub(opts: InputHubOptions): InputHub {
   let touchLand = false;
   let touchAct = false;
   let touchCall = false;
+  let callTap = false; // appui plus bref qu'une image : compté quand même
   let mouseRight = false;
   let touchLook: [number, number] = [0, 0];
   let mouseDX = 0;
@@ -161,12 +162,14 @@ export function createInputHub(opts: InputHubOptions): InputHub {
         mouseDX = mouseDY = 0;
       }
       if (touchLook[0] || touchLook[1]) mouse.look = touchLook;
+      const call = touchCall || callTap;
+      callTap = false;
       return mergeControls(
         mouse,
         readGamepad(pad, o.invertY, o.bindings ?? DEFAULT_BINDINGS),
         readKeyboard(keys, o.invertY, o.bindings ?? DEFAULT_BINDINGS),
         touch,
-        { turn: 0, climb: 0, flap: touchFlap, hover: touchHover, land: touchLand || mouseRight, act: touchAct, call: touchCall },
+        { turn: 0, climb: 0, flap: touchFlap, hover: touchHover, land: touchLand || mouseRight, act: touchAct, call },
         o.tilt ? readTilt(tilt, o.tiltNeutral, screenAngle(), o.invertY) : NEUTRAL,
       );
     },
@@ -175,7 +178,10 @@ export function createInputHub(opts: InputHubOptions): InputHub {
     setTouchHover: (on) => (touchHover = on),
     setTouchLand: (on) => (touchLand = on),
     setTouchAct: (on) => (touchAct = on),
-    setTouchCall: (on) => (touchCall = on),
+    setTouchCall: (on) => {
+      touchCall = on;
+      if (on) callTap = true;
+    },
     setTouchLook: (v) => (touchLook = v),
     releaseMouse() {
       dragging = false;

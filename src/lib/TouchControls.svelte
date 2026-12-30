@@ -15,6 +15,7 @@
     charge = 0,
     grab = null,
     cry = '',
+    parler = null,
     onact,
     oncall,
     onstick,
@@ -38,6 +39,8 @@
     grab?: 'saisir' | 'lacher' | null;
     /** Nom du cri (« Miauler »), vide pour un animal muet. */
     cry?: string;
+    /** Quelqu'un est sur la carte : le bouton du cri devient celui du micro (fermé ou ouvert). */
+    parler?: 'ferme' | 'ouvert' | null;
     onact?: (on: boolean) => void;
     oncall?: (on: boolean) => void;
     onstick: (c: Controls) => void;
@@ -171,7 +174,8 @@
 </button>
 
 <div class="extra">
-  {#if cry}{@render tap('crier', cry, oncall, false)}{/if}
+  {#if parler}{@render tap('micro', parler === 'ouvert' ? 'Fermer le micro' : 'Parler', oncall, parler === 'ouvert')}
+  {:else if cry}{@render tap('crier', cry, oncall, false)}{/if}
   {#if grab}{@render tap(grab, grab === 'saisir' ? 'Saisir' : 'Lâcher', onact, true)}{/if}
   {#if climber}
   <button
@@ -227,7 +231,7 @@
   {/if}
 </div>
 
-{#snippet tap(nom: 'saisir' | 'lacher' | 'crier', label: string, press: ((on: boolean) => void) | undefined, vif: boolean)}
+{#snippet tap(nom: 'saisir' | 'lacher' | 'crier' | 'micro', label: string, press: ((on: boolean) => void) | undefined, vif: boolean)}
   <button
     class="small-btn"
     class:on={vif}

@@ -4,7 +4,7 @@ Incarne un oiseau et vole librement dans plusieurs décors. Jouable sur PC (mane
 
 - URL : `https://lepetitperchoir.fr/envol/` (Worker Cloudflare **`famille-envol`**)
 - Port de dev : **5183**
-- Données : **aucune en ligne** (vol libre). L'oiseau, le décor et les réglages restent sur l'appareil (`localStorage`, clé `envol:settings`).
+- Données en ligne : seulement **qui vole en ce moment** (`families/{id}/apps/envol/presence`, effacé en partant) et les messages de mise en relation (`…/appels`, effacés dès lecture). L'oiseau, le décor et les réglages restent sur l'appareil (`localStorage`, clé `envol:settings`).
 
 ## Démarrer
 
@@ -66,6 +66,12 @@ Chaque oiseau a son **envergure réelle** (`wingspan` dans `catalog.ts`) : colib
 **Missions** (`src/game/missions.ts` pour le code, `src/lib/missionList.ts` pour les fiches, réussites et records dans `src/lib/missions.ts`, localStorage `envol:missions`) : bouton 🎯 en jeu (ou Pause → Missions) ; la barre en haut montre l'avancement, une carte « Mission réussie ! » s'affiche à la fin (temps et record pour les missions chronométrées) ; le menu des cartes affiche 🎯 réussies/total. Certaines missions sont réservées à un animal (`need`). Si « Animaux sauvages » est coupé, une mission qui en a besoin les fait quand même venir. Une mission peut replacer l'animal (`teleport`), imposer la nuit ou le jour (`clock.force`), faire sauter les poissons devant soi (pêche) ou faire tambouriner le pic (son spatialisé à gauche/droite).
 
 **Saisir / lâcher** (`src/game/prises.ts`, touche E, bouton X de la manette, bouton orange au doigt) : brindilles, noix, os, canettes et petites proies. Chaque animal porte selon sa taille (`maxLoad` : envergure au cube pour les oiseaux) ; un seul objet à la fois, six pour Robin et Justine (un sac). Un objet lâché garde l'élan de l'animal et tombe ; un os se casse s'il touche le sol à plus de `BREAK_SPEED` (environ 25 m de chute). Quelques objets sont posés sur chaque carte hors mission (`freeItems`). Le colibri, l'araignée et le poisson ne portent rien. **Crier** (`src/game/cris.ts`, touche F, bouton Y) : une voix par animal, synthétisée ; les animaux farouches à portée s'enfuient, les chiens accourent au sifflet de Robin et Justine (`hearCall` dans `faune.ts`). Dev : `__envolPrises`.
+
+**Voler en famille** (`src/famille/`, `src/game/compagnons.ts`) : l'écran titre et le choix de la carte montrent qui vole en ce moment, avec un bouton « Rejoindre » (la carte est choisie, il reste à prendre un animal). Sur la même carte, chacun voit l'animal des autres, animé, avec une étiquette (prénom, distance) qui passe au bord de l'écran avec une flèche quand il est hors champ. Le premier arrivé donne l'heure et la météo. La faune, les objets et les missions restent propres à chacun, et on ne se cogne pas entre joueurs.
+- **Parler** : dès que quelqu'un est relié, la touche du cri (F, Y à la manette, bouton des ondes) devient celle du micro. Appui bref : ouvre, puis ferme ; maintenu : ouvert tant qu'on tient (`Parole`). La voix est pleine à moins de 8 m puis faiblit avec la distance : 42 % à 30 m, 15 % à 100 m, jamais moins de 6 % (`volumeVoix`). Le micro se ferme en pause, quand on quitte ou quand il n'y a plus personne. Seul sur la carte, la touche crie comme avant.
+- **Liaison** (`salon.ts`) : positions (15 fois par seconde) et voix passent directement d'un appareil à l'autre (WebRTC, chiffré), sans serveur du portail et sans enregistrement. Firestore sert à se trouver (`firestore.ts`, règle générique du portail) : 2 écritures par minute et par joueur. Des serveurs STUN publics (Cloudflare, Google) donnent à chaque appareil son adresse internet. Il n'y a pas de relais (TURN) : si deux réseaux refusent la liaison directe (certains réseaux mobiles), un message le dit.
+- **Essayer seul** : ouvrir `sandbox.html?joueur=Robin` et `sandbox.html?joueur=Justine` dans deux fenêtres du même navigateur.
+- Testé dans `famille.test.ts` (présences, mouvement des autres avec un réseau irrégulier, volume, bouton, étiquettes).
 
 **Missions tirées du comportement des animaux** : bâtir le nid (petits oiseaux), souris à approcher sans courir (chat), moucherons gobés en vol (hirondelle), provisions de noix (pie), canettes à jeter (Robin, Justine), os à casser (gypaète), fleurs à butiner sur place (colibri), campagnols à surprendre en planant (chouette). Deux fabriques dans `missions.ts` : `carryMission` (rapporter) et `huntMission` (chasser, `noise` = distance à laquelle la proie entend). Tests dans `test/actions.test.ts`.
 - Maison : les 5 nids cachés (cheminée, avant-toit, grenier, fond du jardin, cheminée du voisin ; indice de distance toutes les 12 s) ; du jardin au grenier (chat, par l'intérieur).
@@ -214,6 +220,9 @@ src/
   lib/Fly.svelte       Écran de vol : canvas 3D, HUD, pause, plein écran
   lib/TouchControls.svelte  Joystick (gauche), joystick de vue (droite), bouton ailes
   lib/Game.svelte      Accueil + vol, sans session (réutilisé par le bac à sable)
+  lib/EnVol.svelte     « Justine · Le parc · Rejoindre » (écran titre et choix de la carte)
+  famille/             Vol en famille : présences, liaison directe, état des autres, voix
+  game/compagnons.ts   Animaux et étiquettes des autres joueurs
   game/flight.ts       Physique de vol arcade (fonctions pures, testées)
   game/terrain.ts      Relief des décors (pur, testé) : sert au rendu ET à la collision
   game/colliders.ts    Collisions sphère / boîtes orientées avec grille spatiale (pur, testé)

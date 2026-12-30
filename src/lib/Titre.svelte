@@ -7,7 +7,10 @@
   import { watchPadButtons } from './padMenu';
   import Icon from './Icon.svelte';
 
-  let { onplay }: { onplay: () => void } = $props();
+  import EnVol from './EnVol.svelte';
+  import type { Presence } from '../famille/presence';
+
+  let { onplay, enVol = [], onjoin }: { onplay: () => void; enVol?: Presence[]; onjoin?: (decor: string) => void } = $props();
   let pad = $state(false);
   let btn = $state<HTMLButtonElement>();
 
@@ -15,6 +18,9 @@
     // Clavier et manette : le bouton est prêt (repère visible) ; au doigt, pas de cadre de sélection.
     if (!matchMedia('(pointer: coarse)').matches) btn?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
+      // Entrée sur « Rejoindre » ou « Portail » : c'est ce bouton-là qui répond.
+      const t = e.target as HTMLElement | null;
+      if (t !== btn && t?.closest?.('button, a')) return;
       if (e.code === 'Enter' || e.code === 'Space' || e.code === 'NumpadEnter') {
         e.preventDefault();
         onplay();
@@ -59,17 +65,32 @@
   </div>
 
   <div class="centre">
-   <div class="ev-fondu">
+   <div class="ev-fondu" class:en-famille={!!onjoin && enVol.length > 0}>
     <p class="sur">Le Petit Perchoir</p>
     <h1>Envol</h1>
     <p class="sous">Incarne un oiseau et vole librement</p>
     <button bind:this={btn} class="jouer" onclick={onplay}><Icon nom="jouer" /> Jouer</button>
+    {#if onjoin && enVol.length}<div class="famille"><EnVol {enVol} {onjoin} /></div>{/if}
     {#if pad}<p class="aide"><Icon nom="manette" /> A pour jouer</p>{/if}
    </div>
   </div>
 </div>
 
 <style>
+  .famille {
+    width: min(380px, 88vw);
+    margin: 1.1rem auto 0;
+  }
+  /* Téléphone à l'horizontale : le titre laisse la place aux membres de la famille. */
+  @media (max-height: 480px) {
+    .en-famille .sur,
+    .en-famille .sous {
+      display: none;
+    }
+    .famille {
+      margin-top: 0.7rem;
+    }
+  }
   .titre {
     position: fixed;
     inset: 0;

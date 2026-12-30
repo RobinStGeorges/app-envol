@@ -87,7 +87,7 @@ export const ACTION_LABELS: Record<Action, string> = {
   hover: 'Sur place (colibri) / freiner',
   land: 'Se poser / repartir (araignée : tirer / lâcher le fil, aussi au clic droit)',
   act: 'Saisir / lâcher',
-  call: 'Crier (chanter, miauler, siffler…)',
+  call: 'Crier (chanter, miauler, siffler…), ou parler en famille',
   pause: 'Pause',
 };
 /** Nombre d'emplacements par action (touche principale + secondaire). */
