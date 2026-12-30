@@ -4,8 +4,13 @@
   import { registerSW } from 'virtual:pwa-register';
   import Gate from './lib/Gate.svelte';
   import Game from './lib/Game.svelte';
+  import { familleFirestore } from './famille/firestore';
 
-  // Vol libre : aucune donnée en ligne. La session sert seulement à réserver le jeu aux membres du portail.
+  // Rien n'est gardé en ligne, sauf qui vole en ce moment (pour se rejoindre en famille).
+  const familyId = $derived($session.status === 'ready' ? $session.familyId : '');
+  const uid = $derived($session.status === 'ready' ? $session.user.uid : '');
+  const prenom = $derived($session.status === 'ready' ? $session.displayName.split('@')[0] : '');
+  const famille = $derived(familyId ? familleFirestore(familyId, uid, prenom) : undefined);
 
   // ---------- Bandeaux : mise à jour et hors connexion ----------
   let needRefresh = $state(false);
@@ -38,5 +43,5 @@
 {#if $session.status !== 'ready'}
   <Gate status={$session.status} />
 {:else}
-  <Game />
+  {#key famille}<Game {famille} />{/key}
 {/if}

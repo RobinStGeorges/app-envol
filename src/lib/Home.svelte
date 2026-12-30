@@ -11,13 +11,17 @@
   import { requestTiltPermission } from './inputHub';
   import { apercu, gridMove, gridMoveKey } from './gridNav';
   import Icon from './Icon.svelte';
+  import EnVol from './EnVol.svelte';
+  import { enumerer, type Presence } from '../famille/presence';
 
   let {
     settings,
     onchange,
     onnext,
     onback,
-  }: { settings: Settings; onchange: (s: Settings) => void; onnext: () => void; onback?: () => void } = $props();
+    enVol = [],
+    onjoin,
+  }: { settings: Settings; onchange: (s: Settings) => void; onnext: () => void; onback?: () => void; enVol?: Presence[]; onjoin?: (decor: string) => void } = $props();
 
   let padConnected = $state(false);
   let tiltError = $state('');
@@ -84,6 +88,8 @@
     <p class="fc-muted">Choisis une carte</p>
   </div>
 
+  {#if onjoin}<EnVol {enVol} {onjoin} />{/if}
+
   <div class="grid">
     {#each DECORS as d, i (d.id)}
       <button
@@ -100,7 +106,9 @@
           {:else}
             <span class="emoji">{d.emoji}</span>
           {/if}
-          {#if d.charte}<span class="neuf">Nouveaux graphismes</span>{/if}
+          {#if enVol.some((p) => p.decor === d.id)}
+            <span class="neuf">{enumerer(enVol.filter((p) => p.decor === d.id).map((p) => p.name))} {enVol.filter((p) => p.decor === d.id).length > 1 ? 'y volent' : 'y vole'}</span>
+          {:else if d.charte}<span class="neuf">Nouveaux graphismes</span>{/if}
         </span>
         <span class="name">
           <span class="nom">{d.name}{#if settings.decor === d.id}<Icon nom="coche" />{/if}</span>

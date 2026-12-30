@@ -10,9 +10,11 @@
   import ChoixOiseau from './ChoixOiseau.svelte';
   import { loadRecords } from './missions';
   import { unlockedBirds } from './missionList';
+  import { Vivants, type Famille, type Presence } from '../famille/presence';
 
   // `allUnlocked` : bac à sable de dev (tous les animaux, sans progression).
-  let { allUnlocked = false }: { allUnlocked?: boolean } = $props();
+  // `famille` : les autres membres (présences en direct) ; absent dans le bac à sable sans ?joueur.
+  let { allUnlocked = false, famille }: { allUnlocked?: boolean; famille?: Famille } = $props();
   // Un animal pas encore débloqué (réglage ancien, lien direct) : on part avec la mésange.
   const playable = (id: string) => (allUnlocked || unlockedBirds(loadRecords()).has(id) ? id : 'mesange');
   // La 3D (Three.js, ~700 Ko) n'est chargée qu'au décollage : l'accueil s'ouvre vite sur téléphone.
@@ -33,6 +35,28 @@
     saveSettings(s);
   }
 
+  // ---------- Qui vole en ce moment ? ----------
+  let enVol = $state.raw<Presence[]>([]);
+  $effect(() => {
+    if (!famille) return;
+    const v = new Vivants();
+    const trier = () => (enVol = v.presents(Date.now()));
+    const stop = famille.suivre((l) => {
+      v.recevoir(l, Date.now());
+      trier();
+    });
+    const t = setInterval(trier, 15_000);
+    return () => {
+      stop();
+      clearInterval(t);
+    };
+  });
+  /** Rejoindre quelqu'un : sa carte est choisie, il ne reste qu'à prendre un animal. */
+  function rejoindre(decor: string) {
+    update({ ...settings, decor });
+    go('oiseau');
+  }
+
   onMount(() => {
     const onHash = () => (route = parseHash());
     window.addEventListener('hashchange', onHash);
@@ -49,6 +73,7 @@
       bird={birdById(playable(settings.bird))}
       decor={decorById(settings.decor)}
       {settings}
+      {famille}
       onexit={() => go('oiseau')}
       oncalibrate={(n) => update({ ...settings, tiltNeutral: n })}
       onstandard={() => update({ ...settings, graphics: qualityFor(settings, isPhone()) === 'max' ? 'normal' : 'bas' })}
@@ -68,13 +93,13 @@
   {/key}
 {:else}
   {#if route === 'titre'}
-    <Titre onplay={() => go('accueil')} />
+    <Titre {enVol} onjoin={rejoindre} onplay={() => go('accueil')} />
   {:else if route === 'oiseau'}
     {#key route}
       <ChoixOiseau {settings} {allUnlocked} onchange={update} onback={() => go('accueil')} onfly={() => go('vol')} />
     {/key}
   {:else}
-    <Home {settings} onchange={update} onnext={() => go('oiseau')} onback={() => go('titre')} />
+    <Home {settings} {enVol} onjoin={rejoindre} onchange={update} onnext={() => go('oiseau')} onback={() => go('titre')} />
   {/if}
 {/if}
 

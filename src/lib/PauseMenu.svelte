@@ -28,6 +28,7 @@
     settings,
     initialTab = 'partie',
     coarse,
+    famille = false,
     padConnected,
     baseFov,
     missions,
@@ -58,6 +59,8 @@
     initialTab?: PauseTab;
     coarse: boolean;
     padConnected: boolean;
+    /** Vol en famille possible (pour l'aide des commandes). */
+    famille?: boolean;
     baseFov: number;
     missions: MissionInfo[];
     records: Record<string, MissionRecord>;
@@ -107,7 +110,7 @@
     const k = settings.bindings.keys[a][0];
     return k ? keyLabel(k) : '—';
   };
-  const help = $derived(controlsHelp({ ...bird, cry: criOf(bird.id)?.label, carries: canCarry(bird, 'brindille') }, input, keyFor, settings.bindings.stick));
+  const help = $derived(controlsHelp({ ...bird, famille, cry: criOf(bird.id)?.label, carries: canCarry(bird, 'brindille') }, input, keyFor, settings.bindings.stick));
   /** Les missions jouables avec l'animal choisi d'abord. */
   const ordered = $derived([...missions].sort((a, b) => +canPlay(b, bird) - +canPlay(a, bird)));
   const done = $derived(missions.filter((m) => records[m.id]?.done).length);

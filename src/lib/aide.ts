@@ -11,6 +11,8 @@ export interface HelpRow {
 interface AnimalKind {
   /** Nom du cri (« Miauler »), absent pour un animal muet. */
   cry?: string;
+  /** Vol en famille possible : la touche du cri sert à parler quand quelqu'un est là. */
+  famille?: boolean;
   /** Peut saisir et porter des objets. */
   carries?: boolean;
   walker?: boolean;
@@ -76,6 +78,7 @@ export function controlsHelp(b: AnimalKind, input: InputKind, key: (a: Action) =
   const touch = input === 'tactile';
   if (b.carries) extra.push({ action: 'Saisir / lâcher', how: touch ? 'Bouton orange, près d’un objet' : `${key('act')}, près d’un objet` });
   if (b.cry) extra.push({ action: b.cry, how: touch ? 'Bouton des ondes sonores' : key('call') });
+  if (b.famille) extra.push({ action: 'Parler (si quelqu’un est sur la carte)', how: `${touch ? 'Bouton micro' : key('call')} : appui bref pour ouvrir ou fermer, ou maintenir` });
   // Avant la dernière ligne (« Pause »).
   return [...rows.slice(0, -1), ...extra, rows[rows.length - 1]];
 }

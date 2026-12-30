@@ -5,7 +5,13 @@ import './app.css';
 import { mount } from 'svelte';
 import { initTheme } from 'famille-core';
 import Game from './lib/Game.svelte';
+import { familleLocale } from './famille/locale';
 
 initTheme();
 // Tous les animaux d'office (pour tester) ; ajouter ?progression à l'adresse pour jouer avec les déblocages.
-mount(Game, { target: document.getElementById('app')!, props: { allUnlocked: !location.search.includes('progression') } });
+// ?joueur=Prénom : vol en famille entre plusieurs onglets de ce navigateur.
+const joueur = new URLSearchParams(location.search).get('joueur');
+mount(Game, {
+  target: document.getElementById('app')!,
+  props: { allUnlocked: !location.search.includes('progression'), famille: joueur ? familleLocale(joueur) : undefined },
+});
