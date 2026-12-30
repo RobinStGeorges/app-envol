@@ -138,9 +138,13 @@ Si ça rame (< 24 images/s pendant 6 s) en Normal ou en Max, un bandeau propose 
 Même module `src/game/realiste.ts`, avec `lite: true` : mêmes cartes, même ciel, mêmes sols et même eau que Max, mais :
 
 - pas de chaîne d'images (ni occlusion, ni halo, ni passe d'atmosphère) : rendu direct à l'écran, brume simple de Three.js teintée comme l'horizon là où l'on regarde (`horizonColor`, testée) ;
-- 2 cartes d'ombre au lieu de 3 (1024 px près du joueur, 2048 px jusqu'à 130 m, celle-ci redessinée tous les 15 m) ;
+- 2 cartes d'ombre au lieu de 3 (1024 px près du joueur, 2048 px jusqu'à 130 m, celle-ci redessinée tous les 25 m) ;
 - arbres : modèles environ trois fois plus légers, visibles à moins de 17 m, puis images ; forêts lointaines plus clairsemées, jusqu'à 1 km ;
 - herbe sur 36 m de côté, sol avec moins de lectures de texture (`SOL_LEGER`), nuages calculés en 1536 × 480, finesse d'image plafonnée à 1,5.
+- sol : la roche n'est calculée que sur les pentes, et seulement sur les faces utiles ; le sol puis le ciel sont dessinés après le reste (`renderOrder`), donc jamais sous un arbre ;
+- ombres proches et nuages rafraîchis une image sur deux, en alternance ; grande carte d'ombre tous les 25 m ;
+- **finesse automatique** (`finesse.ts`, testée, téléphone seulement) : sous 50 images/s pendant 2 s, l'image est calculée avec moins de pixels (jusqu'à 64 % en largeur et en hauteur), puis redevient plus nette quand le téléphone suit. Un essai raté n'est pas retenté ; si la limite n'est pas le nombre de pixels (économie d'énergie à 30 images/s), l'image reste nette ;
+- écran à 120 Hz : une image sur deux, pour un vol régulier à 60.
 
 ### Max : graphismes réalistes (PC)
 

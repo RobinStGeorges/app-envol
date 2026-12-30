@@ -1,5 +1,6 @@
 // Boucle de jeu : rendu Three.js + simulation de vol + caméra qui suit l'oiseau.
 // Tout est à l'échelle réelle (mètres) : une mésange de 19 cm d'envergure voit le monde « en grand ».
+import { createFinesse } from './finesse';
 import { assetUrl } from '../lib/assets';
 import * as THREE from 'three';
 import { windTime } from './vent';
@@ -260,7 +261,9 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   if (world.toneMapping !== undefined) renderer.toneMapping = world.toneMapping;
   let resolution: Resolution = o.resolution ?? 'haute';
   // La carte peut plafonner la finesse de l'image selon la qualité (charte : téléphone fluide).
-  const ratioFor = (r: Resolution) => Math.min(pixelRatioFor(r, window.devicePixelRatio), world.maxPixelRatio ?? Infinity);
+  // Téléphone en réaliste : finesse ajustée toute seule selon les images par seconde.
+  const finesse = realistic && o.detail === 'mobile' ? createFinesse() : null;
+  const ratioFor = (r: Resolution) => Math.max(0.5, Math.min(pixelRatioFor(r, window.devicePixelRatio), world.maxPixelRatio ?? Infinity) * (finesse?.factor ?? 1));
   renderer.setPixelRatio(ratioFor(resolution));
 
   // Chat : caméra cadrée sur un animal bas et compact (comme un oiseau de ~20 cm), collisions à sa vraie taille.
@@ -747,6 +750,13 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     camera.aspect = w / Math.max(1, h);
     camera.updateProjectionMatrix();
   };
+  const applyRatio = () => {
+    const pr = ratioFor(resolution);
+    renderer.setPixelRatio(pr);
+    fx?.setPixelRatio(pr);
+    visionChain?.setPixelRatio(pr);
+    resize();
+  };
   const ro = new ResizeObserver(resize);
   ro.observe(o.canvas);
   resize();
@@ -754,12 +764,30 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
   let paused = false;
   let raf = 0;
   let last = performance.now();
+  let fpsN = 0;
+  let fpsT = 0;
+  let warm = 3;
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
-    // Basse et moyenne : 60 images/s au plus (écrans à 90-120 Hz des téléphones : moitié moins de calcul, batterie).
-    if (resolution !== 'haute' && now - last < 1000 / 60 - 2) return;
-    const dt = Math.min(0.05, (now - last) / 1000);
+    // Écran à 120 Hz ou plus : une image sur deux (basse, moyenne, et téléphone) — moitié moins de calcul, vol régulier.
+    if ((resolution !== 'haute' || o.detail === 'mobile') && now - last < 10) return;
+    const real = (now - last) / 1000;
+    const dt = Math.min(0.05, real);
     last = now;
+    // Mesure sur une seconde de vol ; un arrêt (pause, onglet caché) ou les premières secondes ne comptent pas.
+    if (finesse) {
+      if (paused || real > 0.5) (fpsN = fpsT = 0), (warm = 3);
+      else if (warm > 0) warm -= real;
+      else {
+        fpsN++;
+        fpsT += real;
+        if (fpsT >= 1) {
+          // Avant le rendu de cette image : changer la taille vide l'écran.
+          if (finesse.measure(fpsN / fpsT) !== null) applyRatio();
+          fpsN = fpsT = 0;
+        }
+      }
+    }
     if (!paused) {
       const c = o.readControls();
       // Vue libre : vitesse de rotation (joystick, stick) et déplacement direct (souris).
@@ -1088,11 +1116,7 @@ export async function startEngine(o: EngineOptions): Promise<Engine> {
     setResolution(r) {
       if (r === resolution) return;
       resolution = r;
-      const pr = ratioFor(r);
-      renderer.setPixelRatio(pr);
-      fx?.setPixelRatio(pr);
-      visionChain?.setPixelRatio(pr);
-      resize();
+      applyRatio();
     },
     setMonde(m) {
       clock.cycle = m.cycle;

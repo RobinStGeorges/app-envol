@@ -100,6 +100,26 @@ export function groundMaterial(look: GroundLook, tex: GroundTextures, size: numb
         uniform vec3 uOmbre; uniform vec3 uSoleil; uniform float uSec; uniform float uSable; uniform float uNeige; uniform float uLitiere; uniform float uCote;
         float solRugueux; vec3 solPente;
         ${HERBE_GLSL}
+        #ifdef SOL_LEGER
+        // Téléphone : seules les faces qui comptent sont lues. Les dérivées sont calculées une fois, hors des branches.
+        vec3 solDx; vec3 solDy;
+        vec4 lire(sampler2D t, vec3 p, vec3 s, vec3 w) {
+          vec3 q = p * s, a = solDx * s, b = solDy * s;
+          vec4 c = vec4(0.0);
+          if (w.x > 0.0) c += textureGrad(t, q.zy, a.zy, b.zy) * w.x;
+          if (w.y > 0.0) c += textureGrad(t, q.xz, a.xz, b.xz) * w.y;
+          if (w.z > 0.0) c += textureGrad(t, q.xy, a.xy, b.xy) * w.z;
+          return c;
+        }
+        vec3 pente1(vec3 p, vec3 s, vec3 w, float gros, float fin) {
+          vec3 q = p * s, a = solDx * s, b = solDy * s, r = vec3(0.0);
+          vec2 k = vec2(0.5);
+          if (w.x > 0.0) { vec4 e = textureGrad(tPente, q.zy, a.zy, b.zy) - 0.5; k = e.xy * gros + e.zw * fin; r += vec3(0.0, k.y, k.x) * w.x; }
+          if (w.y > 0.0) { vec4 e = textureGrad(tPente, q.xz, a.xz, b.xz) - 0.5; k = e.xy * gros + e.zw * fin; r += vec3(k.x, 0.0, k.y) * w.y; }
+          if (w.z > 0.0) { vec4 e = textureGrad(tPente, q.xy, a.xy, b.xy) - 0.5; k = e.xy * gros + e.zw * fin; r += vec3(k.x, k.y, 0.0) * w.z; }
+          return r;
+        }
+        #endif
         // Bruit projeté sur les trois faces : pas d'étirement sur les falaises.
         vec4 trois(vec3 p, vec3 w) { return texture2D(tBruit, p.zy) * w.x + texture2D(tBruit, p.xz) * w.y + texture2D(tBruit, p.xy) * w.z; }
         // Pente (repère monde) d'un relief de bruit projeté sur les trois faces : x, y de la texture = grandes formes, z, w = grain.
@@ -146,12 +166,24 @@ export function groundMaterial(look: GroundLook, tex: GroundTextures, size: numb
 
         // Roche : gros blocs, fissures sombres, lichens
         vec3 w3 = pow(abs(wn), vec3(4.0)); w3 /= w3.x + w3.y + w3.z;
-        vec4 r1 = trois(vWPos * vec3(1.0, 1.6, 1.0) / 34.0, w3);
         #ifdef SOL_LEGER
+        solDx = dFdx(vWPos); solDy = dFdy(vWPos);
+        w3 = max(w3 - 0.06, 0.0); w3 /= w3.x + w3.y + w3.z;
+        // Sur le plat, la roche ne se voit pas : on ne la calcule pas (en dessous de ce seuil, son mélange vaut zéro).
+        #ifdef SOL_DESERT
+        bool rocheux = vWPos.y > 0.4 && pente > 0.0;
+        #else
+        bool rocheux = pente > 0.04;
+        #endif
+        vec4 r1 = vec4(0.5), r2 = vec4(0.5);
+        if (rocheux) {
+          r1 = lire(tBruit, vWPos, vec3(1.0, 1.6, 1.0) / 34.0, w3);
+          r2 = lire(tBruit, vWPos, vec3(1.0, 1.4, 1.0) / 6.0, w3);
+        }
         // Téléphone : un seul autre bruit de roche, dont chaque canal sert à une échelle.
-        vec4 r2 = trois(vWPos * vec3(1.0, 1.4, 1.0) / 6.0, w3);
         vec4 r3 = r2;
         #else
+        vec4 r1 = trois(vWPos * vec3(1.0, 1.6, 1.0) / 34.0, w3);
         vec4 r2 = trois(vWPos * vec3(1.0, 1.4, 1.0) / 7.3, w3);
         vec4 r3 = trois(vWPos / 1.7, w3);
         #endif
@@ -161,7 +193,7 @@ export function groundMaterial(look: GroundLook, tex: GroundTextures, size: numb
         roche *= (1.0 - 0.45 * smoothstep(0.6, 1.0, r1.b)) * (1.0 - 0.4 * smoothstep(0.75, 1.0, r2.b));
         roche = mix(roche, vec3(0.2, 0.21, 0.1), smoothstep(0.62, 0.8, r2.r) * 0.35);
         #ifdef SOL_LEGER
-        vec3 pRoche = penteTrois(vWPos * vec3(1.0, 1.5, 1.0) / 14.0, w3, 5.0, 1.6);
+        vec3 pRoche = rocheux ? pente1(vWPos, vec3(1.0, 1.5, 1.0) / 14.0, w3, 5.0, 1.6) : vec3(0.0);
         #else
         vec3 pRoche = penteTrois(vWPos * vec3(1.0, 1.6, 1.0) / 34.0, w3, 5.5, 0.0) + penteTrois(vWPos * vec3(1.0, 1.4, 1.0) / 7.3, w3, 4.2, 0.8) + penteTrois(vWPos / 1.7, w3, 1.6, 1.0);
         #endif
@@ -230,7 +262,7 @@ export function groundMaterial(look: GroundLook, tex: GroundTextures, size: numb
           // Lits de roche en saillie
           float lit = texture2D(tBruit, vec2(0.61, (yy + 0.35) / 9.0)).r - texture2D(tBruit, vec2(0.61, (yy - 0.35) / 9.0)).r;
           #ifdef SOL_LEGER
-          vec3 pGres = penteTrois(vWPos * vec3(1.0, 2.0, 1.0) / 12.0, w3, 3.2, 1.2) + vec3(0.0, lit * 3.2, 0.0);
+          vec3 pGres = (paroi > 0.0 ? pente1(vWPos, vec3(1.0, 2.0, 1.0) / 12.0, w3, 3.2, 1.2) : vec3(0.0)) + vec3(0.0, lit * 3.2, 0.0);
           #else
           vec3 pGres = penteTrois(vWPos * vec3(1.0, 1.8, 1.0) / 34.0, w3, 3.0, 0.0) + penteTrois(vWPos * vec3(1.0, 2.2, 1.0) / 7.3, w3, 2.0, 0.6) + penteTrois(vWPos / 1.7, w3, 0.9, 0.8) + vec3(0.0, lit * 3.2, 0.0);
           #endif

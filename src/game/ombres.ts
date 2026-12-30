@@ -92,6 +92,7 @@ export function createSunShadows(scene: THREE.Scene, near: number, lite = false)
   let frame = 0;
   const place = (i: number, dir: THREE.Vector3) => {
     const l = lights[i];
+    if (i === 0 && lite) l.shadow.autoUpdate = false;
     snapCenter(focusV, dir, (2 * halves[i]) / sizes[i], l.target.position);
     l.position.copy(l.target.position).addScaledVector(dir, i === far ? 850 : 450);
     l.target.updateMatrixWorld();
@@ -102,10 +103,12 @@ export function createSunShadows(scene: THREE.Scene, near: number, lite = false)
     sun: lights[0],
     update(f, dir) {
       focusV.set(f.x, f.y, f.z);
-      place(0, dir);
+      // Allégé : la carte fine une image sur deux ; les ombres bougent encore 30 fois par seconde.
+      if (!lite || frame < 3 || frame % 2 === 0) place(0, dir);
       // Carte moyenne : une image sur deux. Grande carte : tous les 25 m, ou quand le soleil a tourné d'environ un quart de degré.
       if (far === 2 && frame % 2 === 0) place(1, dir);
-      if (frame < 3 || lastFar.distanceToSquared(focusV) > (lite ? 225 : 625) || lastDir.dot(dir) < (lite ? 0.99995 : 0.99999)) {
+      // Allégé : jamais dans la même image que la carte fine, pour ne pas faire d'à-coup.
+      if (frame < 3 || ((!lite || frame % 2 === 1) && (lastFar.distanceToSquared(focusV) > 625 || lastDir.dot(dir) < (lite ? 0.9999 : 0.99999)))) {
         lastFar.copy(focusV);
         lastDir.copy(dir);
         place(far, dir);

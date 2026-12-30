@@ -258,9 +258,11 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
   const groundBox = new THREE.Box3().setFromObject(world.ground[0]);
   const mapSize = groundBox.max.x - groundBox.min.x;
   const groundLook: GroundLook = { ...mood, dry: mood.grass.dry };
+  if (lite) noise.anisotropy = 2; // copié par la texture de pentes ; filtrer davantage coûte cher aux téléphones
   const groundMat = track(groundMaterial(groundLook, { noise, slope: track(slopeTexture(noise)), grass: tGrass, dirt: tDirt, paths: mood.paths ? track(bakePaths(mapSize, lite ? 512 : 768)) : null }, mapSize, lite));
   for (const m of world.ground) {
     m.material = groundMat;
+    m.renderOrder = 8; // après les arbres et l'herbe : le sol qu'ils cachent n'est pas calculé
     m.receiveShadow = true;
     m.castShadow = !d.model;
     // Relief lissé (le mode standard est en facettes).
@@ -271,6 +273,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
   if (!d.model) {
     far = new THREE.Mesh(track(horizonGeometry(d, mapSize / 2)), groundMat);
     far.receiveShadow = true;
+    far.renderOrder = 9;
     far.frustumCulled = false;
     far.userData.noWeb = far.userData.pbr = true;
     far.raycast = () => {};
@@ -414,6 +417,7 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
 
   // ---------- Boucle ----------
   let elapsed = 0;
+  let tick = 0;
   const sunDir = new THREE.Vector3(0, 1, 0);
   const moonDir = new THREE.Vector3(0, 1, 0);
   const gaze = new THREE.Vector3();
@@ -471,7 +475,8 @@ export async function setupRealistic(ctx: RealisticContext): Promise<RealisticFx
       uTime.value = elapsed;
       uEye.value.copy(camera.position);
       shadows.update(f, lightDir.value);
-      sky.update(renderer, dt, camera.position);
+      // Allégé : une bande de nuages une image sur deux (l'autre redessine les ombres proches).
+      if (!lite || tick++ % 2 === 1) sky.update(renderer, lite ? dt * 2 : dt, camera.position);
       trees.update(camera.position);
       grass.update(camera.position);
     },

@@ -347,7 +347,7 @@ export function createSky(track: <T extends { dispose(): void }>(x: T) => T, lit
   const geo = track(new THREE.IcosahedronGeometry(10, 5));
   const dome = new THREE.Mesh(geo, domeMat);
   dome.frustumCulled = false;
-  dome.renderOrder = -20;
+  dome.renderOrder = 10; // en dernier des objets opaques : seul le ciel visible est calculé
   dome.userData.noWeb = dome.userData.pbr = true;
   dome.raycast = () => {};
 
@@ -405,7 +405,7 @@ export function createSky(track: <T extends { dispose(): void }>(x: T) => T, lit
     },
     environment(pmrem, ground) {
       (envDome.material.uniforms.uGround.value as THREE.Color).copy(ground);
-      return pmrem.fromScene(envScene, 0.02, 0.1, 100);
+      return pmrem.fromScene(envScene, 0.02, 0.1, 100, { size: lite ? 128 : 256 });
     },
   };
 }
